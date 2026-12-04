@@ -378,6 +378,25 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
   ok(!/ Um|Dois|Tres|1192/.test(JSON.stringify(res)), 'o resumo leva só o primeiro nome, nunca o sobrenome nem o telefone');
   ok((await como('authenticated', EMAIL_ADMIN, () => q('select public.enviar_resumo_agora() r')))[0].r === 'enviado' && (await como('authenticated', 'outra@pessoa.com', () => q('select public.enviar_resumo_agora() r')))[0].r === 'sem_acesso', 'a Amanda pode pedir o resumo na hora; outra conta não');
   ok(!!(await como('anon', null, () => tenta(q('select public.resumo_do_dia()')))).erro, 'visitante não dispara o resumo');
+  // lembretes de clientes no resumo: nos 3 dias antes da data e no próprio dia (só o primeiro nome)
+  await db.exec(`insert into retornos (profissional, nome, telefone, servico, data, obs, status) values
+    ('amanda', 'Clara Lembrete Silva', '11920000010', 'Limpeza de pele', public.agora_sp()::date + 3, 'a sua pele', 'pendente'),
+    ('amanda', 'Duda Lembrete', '11920000011', 'Auriculoterapia', public.agora_sp()::date, 'o seu sono', 'pendente'),
+    ('amanda', 'Eva Longe', '11920000012', 'Auriculoterapia', public.agora_sp()::date + 4, null, 'pendente'),
+    ('amanda', 'Fabi Feito', '11920000013', 'Auriculoterapia', public.agora_sp()::date + 1, null, 'agendou'),
+    ('amanda', 'Gabi Passou', '11920000014', 'Auriculoterapia', public.agora_sp()::date - 1, null, 'pendente')`);
+  ok((await q('select public.resumo_do_dia() r'))[0].r === 'enviado', 'resumo com agenda e lembretes é enviado');
+  const resL = (await q('select body from net.enviados order by id desc limit 1'))[0].body;
+  const dataTxt = async (n) => (await q(`select to_char(public.agora_sp()::date + ${n}, 'DD/MM') t`))[0].t;
+  ok(resL.title === 'Bom dia! Sua agenda de hoje' && resL.message.endsWith(`\n\nLembrete para falar com:\n• Duda: hoje (${await dataTxt(0)})\n• Clara: daqui a 3 dias (${await dataTxt(3)})`), 'resumo: a agenda e, embaixo, os lembretes de clientes (hoje e daqui a 3 dias): ' + resL.message.replace(/\n/g, ' / '));
+  ok(!/Eva|Fabi|Gabi|Silva|pele|sono|1192/.test(resL.message), 'resumo: fora dos 3 dias, já resolvido ou atrasado não entra; nada de sobrenome, telefone ou assunto de saúde');
+  await db.exec(`delete from horarios where data = public.agora_sp()::date`);
+  ok((await q('select public.resumo_do_dia() r'))[0].r === 'enviado', 'dia sem agenda, mas com lembrete: o resumo vai assim mesmo');
+  const resS = (await q('select body from net.enviados order by id desc limit 1'))[0].body;
+  ok(resS.title === 'Bom dia! Lembretes de clientes' && resS.message.startsWith('Lembrete para falar com:\n• Duda: hoje') && resS.tags.includes('bell'), 'resumo só com lembretes: título "Lembretes de clientes"');
+  for (const n of [2, 1]) { await db.exec(`update retornos set data = public.agora_sp()::date + ${n} where nome = 'Clara Lembrete Silva'`); await q('select public.resumo_do_dia()'); }
+  ok(/Clara: amanhã/.test((await q('select body from net.enviados order by id desc limit 1'))[0].body.message), 'resumo: o lembrete aparece nos 3 dias seguidos antes da data (3, 2 e 1 dia antes)');
+  await db.exec(`delete from retornos where nome in ('Clara Lembrete Silva', 'Duda Lembrete', 'Eva Longe', 'Fabi Feito', 'Gabi Passou')`);
   ok((await como('authenticated', EMAIL_ADMIN, () => q('select public.situacao_guardiao() s')))[0].s.resumo === true, 'o painel sabe que o resumo das 6h está ligado');
 
   const hc = (await q(`select public.quando_texto('2026-11-14', '13:30') t, public.quando_texto('2026-11-14', '09:00') u`))[0];

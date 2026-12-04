@@ -143,7 +143,7 @@ input:focus,select:focus{border-color:var(--teal)}
 .ret-vazio svg{flex:none;width:26px;height:26px;color:var(--peach)}
 .ret-vazio small{font-size:13px}
 .ret-bt{background:var(--peach-l);color:var(--teal-d);border-color:var(--peach)}
-.ret-bt svg,.ret-info>svg{width:20px;height:20px;flex:none}
+.ret-bt svg,.ret-info>svg,.r-data>svg{width:20px;height:20px;flex:none}
 .ret-info{margin:12px 0 6px;padding:12px 14px;border-radius:14px;background:var(--peach-l);color:var(--teal-d);display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;font-size:14px}
 .ret-info b{display:block;font-size:15px}.ret-info span:not(.st){display:block;color:var(--ink)}
 .ret-form{display:grid}
@@ -562,7 +562,7 @@ button.ola-chip{cursor:pointer}
     </div>
 
     <div id="blocoRet" hidden>
-    <h2 class="ret-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/></svg>Retornos próximos <span class="badge" id="nRet" hidden></span></h2>
+    <h2 class="ret-h"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>Lembretes de clientes <span class="badge" id="nRet" hidden></span></h2>
     <div id="retornos"></div>
     </div>
 
@@ -702,7 +702,7 @@ button.ola-chip{cursor:pointer}
     <div class="aba-topo"><h2 class="aba-t">Clientes</h2><p>Cada cliente que já marcou com você, com o que importa para o atendimento.</p></div>
     <label class="label" for="cliBusca">Buscar cliente</label>
     <input type="search" id="cliBusca" placeholder="Nome ou WhatsApp" autocomplete="off" maxlength="40">
-    <div class="chips cli-f" role="group" aria-label="Mostrar"><button class="chip" type="button" data-cli-f="todas" aria-pressed="true">Todas</button><button class="chip" type="button" data-cli-f="retornos" aria-pressed="false" id="cliRet" hidden>Retornos</button><button class="chip" type="button" data-cli-f="sumidas" aria-pressed="false" id="cliSumidas">Mais de 10 dias sem vir</button></div>
+    <div class="chips cli-f" role="group" aria-label="Mostrar"><button class="chip" type="button" data-cli-f="todas" aria-pressed="true">Todas</button><button class="chip" type="button" data-cli-f="retornos" aria-pressed="false" id="cliRet" hidden>Lembretes</button><button class="chip" type="button" data-cli-f="sumidas" aria-pressed="false" id="cliSumidas">Mais de 10 dias sem vir</button></div>
     <p class="dica" id="cliResumo"></p>
     <div id="cliLista"><p class="vazio">Carregando…</p></div>
     </section>

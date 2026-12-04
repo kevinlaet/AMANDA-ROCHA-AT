@@ -1793,6 +1793,8 @@ declare
   v_hoje date := public.agora_sp()::date;
   v_lista text;
   n integer;
+  m integer;
+  v_lem text;
   p record;
   v_algum boolean := false;
   v_enviou boolean := false;
@@ -1807,11 +1809,24 @@ begin
       into n, v_lista
       from public.horarios h
      where h.profissional = p.id and h.data = v_hoje and h.status in ('confirmado', 'pedido');
-    if coalesce(n, 0) > 0 then
+    -- lembretes de clientes: nos 3 dias antes da data escolhida e no próprio dia (só o primeiro nome, nada de saúde)
+    m := 0; v_lem := null;
+    if to_regclass('public.retornos') is not null then
+      execute $q$select count(*)::int,
+                       string_agg('• ' || split_part(btrim(r.nome), ' ', 1) || ': '
+                                  || case r.data - $2 when 0 then 'hoje' when 1 then 'amanhã' else 'daqui a ' || (r.data - $2) || ' dias' end
+                                  || ' (' || to_char(r.data, 'DD/MM') || ')', chr(10) order by r.data, r.nome)
+                  from public.retornos r
+                 where r.profissional = $1 and r.status = 'pendente' and r.data between $2 and $2 + 3$q$
+        into m, v_lem using p.id, v_hoje;
+    end if;
+    if coalesce(n, 0) > 0 or coalesce(m, 0) > 0 then
       v_algum := true;
-      if public.notificar_profissional(p.id, 'Bom dia! Sua agenda de hoje',
-           'Você tem ' || n || case when n = 1 then ' agendamento' else ' agendamentos' end || ' para hoje:' || chr(10) || v_lista,
-           3, 'sunny') then
+      if public.notificar_profissional(p.id,
+           case when coalesce(n, 0) > 0 then 'Bom dia! Sua agenda de hoje' else 'Bom dia! Lembretes de clientes' end,
+           case when coalesce(n, 0) > 0 then 'Você tem ' || n || case when n = 1 then ' agendamento' else ' agendamentos' end || ' para hoje:' || chr(10) || v_lista else '' end
+           || case when coalesce(m, 0) > 0 then case when coalesce(n, 0) > 0 then chr(10) || chr(10) else '' end || 'Lembrete para falar com:' || chr(10) || v_lem else '' end,
+           3, case when coalesce(n, 0) > 0 then 'sunny' else 'bell' end) then
         v_enviou := true;
       end if;
     end if;

@@ -498,7 +498,7 @@
       if(r.status==='pedido'){var z=zapUrl(r,'falar');h+='<button class="btn ok" data-a="confirmar" data-id="'+esc(r.id)+'" type="button"'+dis+'>Confirmar</button>'+(z?'<a class="btn zap-leve" target="_blank" rel="noopener" href="'+esc(z)+'">Chamar no WhatsApp</a>':'')}
       if(r.status==='confirmado'&&passou(r)&&('faltou' in r))h+=r.faltou?'<button class="btn ghost" data-a="veio" type="button"'+dis+'>Ela veio, sim (desfazer)</button>':'<button class="btn ghost" data-a="perg-faltou" type="button">Não veio…</button>';
       if(r.status==='confirmado'&&!passou(r)){var zl=zapUrl(r,'lembrar'),zc=zapUrl(r,'confirmar');h+=(zl?'<a class="btn zap" target="_blank" rel="noopener"'+(bancoVelho?'':' data-lembrete="'+esc(r.id)+'"')+' href="'+esc(zl)+'">Mandar lembrete</a><a class="btn zap-leve" target="_blank" rel="noopener" href="'+esc(zc)+'">Mandar confirmação</a>':'')}
-      if(r.status!=='livre'&&retornos){var rt=retornoDe(r.id);h+=rt?'<div class="ret-info">'+IC_RET.volta+'<div><b>Retorno '+(rt.data<hojeSP()?'atrasado, era ':'')+dia(rt.data)+'</b>'+(rt.obs?'<span>'+esc(rt.obs)+'</span>':'')+'</div><span class="st'+(rt.status==='agendou'?'':rt.status==='sem_resposta'?' bad':' warn')+'">'+esc(ROT_RET[rt.status])+'</span></div><button class="btn ghost" data-a="perg-retorno" type="button">Mudar retorno</button>':'<button class="btn ret-bt" data-a="perg-retorno" type="button">'+IC_RET.volta+'Marcar retorno</button>'}
+      if(r.status!=='livre'&&retornos){var rt=retornoDe(r.id);h+=rt?'<div class="ret-info">'+IC_SINO+'<div><b>Lembrete '+(rt.data<hojeSP()?'atrasado, era ':'')+dia(rt.data)+'</b>'+(rt.obs?'<span>'+esc(rt.obs)+'</span>':'')+'</div><span class="st'+(rt.status==='agendou'?'':rt.status==='sem_resposta'?' bad':' warn')+'">'+esc(ROT_RET[rt.status])+'</span></div><button class="btn ghost" data-a="perg-retorno" type="button">Mudar lembrete</button>':'<button class="btn ret-bt" data-a="perg-retorno" type="button">'+IC_SINO+'Lembrar desta cliente</button>'}
       if(r.status!=='livre')h+=(bancoVelho?'<button class="btn ghost" data-a="perg-editar" type="button">Editar dados</button>':'<div class="row"><button class="btn ghost" data-a="perg-editar" type="button">Editar dados</button><button class="btn ghost" data-a="perg-remarcar" type="button">Remarcar</button></div>')+
         (r.status==='pedido'?'<button class="btn bad" data-a="perg-recusar" type="button">Recusar…</button>':'<button class="btn bad" data-a="perg-cancelar" type="button">Cancelar e liberar…</button>')+
         '<button class="btn bad" data-a="perg-excluir" type="button">Cancelar e apagar este horário…</button>';
@@ -511,7 +511,7 @@
 
 
   // ---------- retornos (a profissional combina quando a cliente volta) ----------
-  var ROT_RET={pendente:'pendente',enviada:'mensagem enviada',agendou:'agendou',sem_resposta:'não respondeu'},DIAS_RET=[15,21,30,45,60],nPedidos=0;
+  var ROT_RET={pendente:'pendente',enviada:'mensagem enviada',agendou:'agendou',sem_resposta:'não respondeu'},DIAS_RET=[7,15,30,45,60],JANELA_RET=3,nPedidos=0;
   function retornoDe(hid){return (retornos||[]).filter(function(x){return x.horario_id===hid})[0]||null}
   function urgentes(){var h=hojeSP();return (retornos||[]).filter(function(x){return x.status==='pendente'&&x.data<=h}).length}
   function badgeInicio(){var t=nPedidos+urgentes(),b=$('nPedNav');b.hidden=!t;b.textContent=t}
@@ -529,6 +529,7 @@
   }
   function diasEntre(a,b){return Math.round((utc(b)-utc(a))/864e5)}
   function zapRetorno(x){return x.telefone?'https://wa.me/55'+x.telefone+'?text='+encodeURIComponent(msgRetorno(x)):''}
+  var IC_SINO='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
   var IC_RET={volta:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/></svg>',
     zap:'<svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M16 4.5a11.5 11.5 0 0 0-9.9 17.3L4.5 27.5l5.9-1.5A11.5 11.5 0 1 0 16 4.5zm6.7 16.1c-.3.8-1.6 1.6-2.3 1.7-1.1.2-1.9.1-4.2-.8-3.5-1.5-5.7-5-5.9-5.3-.2-.2-1.4-1.8-1.4-3.5s.9-2.5 1.2-2.9c.3-.3.7-.4.9-.4h.6c.2 0 .5-.1.8.6l1.1 2.5c.1.2.1.4 0 .6-.6 1.3-1.3 1.2-.9 1.9a9.4 9.4 0 0 0 4.7 4.1c.4.2.6.2.8-.1l1-1.3c.3-.4.5-.3.8-.2l2.3 1.1c.4.2.6.3.7.4.1.2.1.9-.2 1.6z"/></svg>',
     ok:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -536,7 +537,7 @@
     relogio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'};
   function pilulaRet(x,h){var atr=x.data<h,da=atr?diasEntre(x.data,h):0;
     return atr?'<span class="ret-dt atras">Atrasado · '+da+(da>1?' dias':' dia')+'</span>':x.data===h?'<span class="ret-dt hoje">Hoje</span>':
-      '<span class="ret-dt">'+(x.data===somaDias(h,1)?'Amanhã':semana(x.data).slice(0,3))+', '+curta(x.data)+'</span>'}
+      '<span class="ret-dt">'+(x.data===somaDias(h,1)?'Amanhã · ':x.data===somaDias(h,2)?'Em 2 dias · ':x.data===somaDias(h,3)?'Em 3 dias · ':semana(x.data).slice(0,3)+', ')+curta(x.data)+'</span>'}
   function opcoesAdiar(x,h){
     if((x.profissional||minhaProf())==='amanda'){var w=utc(h).getUTCDay(),s1=somaDias(h,((6-w+7)%7)||7);return [0,7,14].map(function(k){var d=somaDias(s1,k);return {d:d,t:'sáb, '+curta(d)}})}
     return [7,15,30].map(function(k){return {d:somaDias(h,k),t:'+'+k+' dias'}});
@@ -544,7 +545,7 @@
   function desenharRetornos(){
     var bl=$('blocoRet');if(!bl)return;
     if(!retornos){bl.hidden=true;badgeInicio();return}
-    var h=hojeSP(),ate=somaDias(h,7),l=retornos.filter(function(x){return (x.status==='pendente'||x.status==='enviada')&&x.data<=ate});
+    var h=hojeSP(),ate=somaDias(h,JANELA_RET),l=retornos.filter(function(x){return (x.status==='pendente'||x.status==='enviada')&&x.data<=ate});
     bl.hidden=!l.length;
     var u=urgentes(),n=$('nRet');n.hidden=!u;n.textContent=u;badgeInicio();
     $('retornos').innerHTML=l.length?l.map(function(x){
@@ -559,7 +560,7 @@
           '<button type="button" data-ret="'+(retAdiar===x.id?'fechar-adiar':'adiar')+'" data-id="'+id+'" aria-expanded="'+(retAdiar===x.id)+'">'+IC_RET.relogio+'Adiar</button></div>'+
         (retAdiar===x.id?'<div class="adiar"><span class="adiar-t">Lembrar de novo em…</span><div class="chips">'+opcoesAdiar(x,h).map(function(o){return '<button class="chip" type="button" data-ret="para" data-d="'+o.d+'" data-id="'+id+'">'+o.t+'</button>'}).join('')+'</div>'+
           '<label for="adData" style="margin:4px 0 0">ou escolha a data</label><div class="adiar-d"><input type="date" id="adData" min="'+h+'" max="'+somaDias(h,730)+'"><button class="btn main" type="button" data-ret="adiar-data" data-id="'+id+'">Salvar</button></div>'+
-          '<button class="ret-rem" type="button" data-ret="apagar" data-id="'+id+'">Remover este retorno</button></div>':'')+
+          '<button class="ret-rem" type="button" data-ret="apagar" data-id="'+id+'">Remover este lembrete</button></div>':'')+
         '</div>'}).join(''):
       '';
   }
@@ -579,15 +580,13 @@
     if(a==='fechar-adiar'){retAdiar=null;desenharRetornos();desenharRetTela();return}
     if(a==='agendou')marcarRet(id,'agendou',null,'Anotado: ela agendou. 💛');
     else if(a==='sem_resposta')marcarRet(id,'sem_resposta',null,'Anotado: não respondeu. O retorno sai da lista.');
-    else if(a==='para'){var d=b.getAttribute('data-d');marcarRet(id,null,d,'Retorno adiado para '+dia(d)+'.')}
-    else if(a==='adiar-data'){var v=($('adData')||{}).value;if(!v||v<h){toast('Escolha uma data a partir de hoje.',true);return}marcarRet(id,null,v,'Retorno adiado para '+dia(v)+'.')}
-    else if(a==='apagar'){if(retOcup)return;retOcup=true;api('POST','rpc/apagar_retorno',{p_id:id}).then(function(){retOcup=false;retAdiar=null;toast('Retorno removido.');return carregarRetornos()},function(er){retOcup=false;falha(er)})}
+    else if(a==='para'){var d=b.getAttribute('data-d');marcarRet(id,null,d,'Lembrete adiado para '+dia(d)+'.')}
+    else if(a==='adiar-data'){var v=($('adData')||{}).value;if(!v||v<h){toast('Escolha uma data a partir de hoje.',true);return}marcarRet(id,null,v,'Lembrete adiado para '+dia(v)+'.')}
+    else if(a==='apagar'){if(retOcup)return;retOcup=true;api('POST','rpc/apagar_retorno',{p_id:id}).then(function(){retOcup=false;retAdiar=null;toast('Lembrete removido.');return carregarRetornos()},function(er){retOcup=false;falha(er)})}
   });
   // ---------- tela Retorno: marcar, mudar e, no dia, mandar a mensagem de acompanhamento ----------
   // Abre pela ficha do atendimento (Agenda) ou pelo cartão da cliente (Clientes). Nada é enviado sozinho.
   var rtela=null;
-  // a Amanda atende aos sábados: se a data cair em outro dia, oferece o sábado mais perto
-  function sabadoPerto(d){var w=utc(d).getUTCDay(),ant=somaDias(d,-((w+1)%7)),dep=somaDias(d,(6-w+7)%7);return ant>=hojeSP()&&(w+1)%7<=(6-w+7)%7?ant:dep}
   function dataExtensa(d){var x=utc(d);return cap(SEMLONGA[x.getUTCDay()])+', '+x.getUTCDate()+' de '+MESES[x.getUTCMonth()]}
   // a mensagem: "Oi, Carla! Aqui é a Amanda 💛 Como está a sua pele desde a última sessão? Correu tudo bem? ..."
   function eDePele(t){return /pele|limpeza|mancha|espinha|cravo|acne|rosto|poro/.test(semAcento(t||''))}
@@ -607,7 +606,7 @@
       .sort(function(a,b){return a.data<b.data?-1:1})[0]||null}
   function abrirRetorno(o){
     var ret=o.ret||null,serv=(ret&&ret.servico)||o.servico||'',fotoIni=ret&&ret.mensagem?/foto/i.test(ret.mensagem):eDePele((ret&&ret.obs)||serv);
-    rtela={ref:o.ref||null,nome:(ret&&ret.nome)||o.nome,servico:serv,base:o.base||hojeSP(),prof:(ret&&ret.profissional)||o.prof||minhaProf(),ret:ret,volta:o.volta||'inicio',
+    rtela={ref:o.ref||null,nome:(ret&&ret.nome)||o.nome,servico:serv,ult:o.base||null,base:o.base&&o.base>hojeSP()?o.base:hojeSP(),prof:(ret&&ret.profissional)||o.prof||minhaProf(),ret:ret,volta:o.volta||'inicio',
       editando:false,dias:null,outra:false,data:ret?ret.data:'',assunto:ret?(ret.obs||''):assuntoPadrao(serv),foto:fotoIni,msg:'',editada:false};
     rtela.msg=ret&&ret.mensagem?ret.mensagem:textoRetorno(rtela.nome,rtela.assunto,rtela.foto,rtela.prof,rtela.servico);
     rtela.editada=!!(ret&&ret.mensagem&&ret.mensagem!==textoRetorno(rtela.nome,rtela.assunto,rtela.foto,rtela.prof,rtela.servico));
@@ -615,7 +614,6 @@
   }
   function abrirRetHorario(r){var ret=retornoDe(r.id);fecharSheet();abrirRetorno({ref:r.id,nome:r.nome,servico:r.servico&&POR_FORA.indexOf(r.servico)<0?r.servico:'',base:r.data,prof:profDe(r),ret:ret,volta:'agenda'})}
   function abrirRetCliente(x){var ret=retDaCliente(x);abrirRetorno({ref:x.ref,nome:x.nome,servico:x.ultimo_servico||(x.servicos&&x.servicos[0])||'',base:x.ref_data||x.ultima||hojeSP(),prof:(x.profissionais&&x.profissionais[0])||minhaProf(),ret:ret,volta:'clientes'})}
-  function rtAmanda(){return rtela&&rtela.prof==='amanda'}
   function rtNoDia(){var r=rtela&&rtela.ret;return !!(r&&!rtela.editando&&(r.status==='pendente'||r.status==='enviada')&&r.data<=hojeSP())}
   function desenharRetTela(){
     var box=$('rtCorpo');if(!box||abaAtual!=='retorno')return;
@@ -623,10 +621,10 @@
     var h=hojeSP(),r=rtela.ret,ini=esc((String(rtela.nome||'?').trim().charAt(0)||'?').toUpperCase()),VOLTAS={clientes:'Clientes',agenda:'Agenda',inicio:'Início'};
     $('rtVoltar').setAttribute('data-ir',rtela.volta);$('rtVoltarT').textContent=VOLTAS[rtela.volta]||'Início';
     var dia1=rtNoDia(),tt,st;
-    if(dia1){var atr=r.data<h;tt='Retorno';st=atr?'O retorno combinado com a '+primeiro(rtela.nome)+' já passou '+vezes(diasEntre(r.data,h),'dia','dias')+'.':'Hoje é o dia combinado com a '+primeiro(rtela.nome)+'.'}
-    else {tt=r?'Mudar retorno':'Marcar retorno';st='Você escolhe quando cada cliente deve voltar.'}
+    if(dia1){var atr=r.data<h;tt=atr?'Lembrete atrasado':'Lembrete de hoje';st=atr?'Era para falar com a '+primeiro(rtela.nome)+' há '+vezes(diasEntre(r.data,h),'dia','dias')+'.':'Hoje é o dia de falar com a '+primeiro(rtela.nome)+'.'}
+    else {tt=r?'Mudar lembrete':'Lembrar desta cliente';st='Escolha quando você quer lembrar dela.'}
     $('rtTit').textContent=tt;$('rtSub').textContent=st;
-    var ult=(rtela.base>h?'Próximo atendimento: ':'Último atendimento: ')+semana(rtela.base).slice(0,3)+', '+curta(rtela.base)+(rtela.servico?' · '+rtela.servico:'');
+    var u=rtela.ult,ult=u?(u>h?'Próximo atendimento: ':u===h?'Atendimento de hoje: ':'Último atendimento: ')+semana(u).slice(0,3)+', '+curta(u)+(rtela.servico?' · '+rtela.servico:''):(rtela.servico||'');
     if(dia1){
       var z=r.telefone?'https://wa.me/55'+r.telefone+'?text='+encodeURIComponent(msgRetorno(r)):'',env=r.status==='enviada',id=esc(r.id);
       box.innerHTML='<div class="ret r-hoje"><div class="ret-top"><span class="ret-av" aria-hidden="true">'+ini+'</span><div class="ret-q"><b>'+esc(r.nome)+'</b><span>'+esc(ult)+'</span>'+pilulaRet(r,h)+'</div></div>'+
@@ -646,7 +644,7 @@
       return '<button class="chip" type="button" data-rt-dias="'+n+'" aria-pressed="'+(rtela.dias===n)+'"'+(ok?'':' disabled')+'>'+n+' dias<small>'+(ok?curta(d):'já passou')+'</small></button>'}).join('')+
       '<button class="chip" type="button" data-rt-outra aria-pressed="'+rtela.outra+'">'+GRAF_CAL+'<small>Outra data</small></button>';
     box.innerHTML='<div class="r-cab"><span class="ret-av" aria-hidden="true">'+ini+'</span><div><b>'+esc(rtela.nome)+'</b><span>'+esc(ult)+'</span></div></div>'+
-      '<div class="r-sec">Quando ela deve voltar?<small>Contando a partir do '+(base>h?'próximo':'último')+' atendimento</small></div>'+
+      '<div class="r-sec">Lembrar daqui a quantos dias?<small>'+(base>h?'Contando a partir do atendimento de '+curta(base):'Contando a partir de hoje')+'</small></div>'+
       '<div class="r-chips" id="rtDias">'+chips+'</div>'+
       '<div id="rtOutra"'+(rtela.outra?'':' hidden')+'><label for="rtData">Escolha a data</label><input type="date" id="rtData" min="'+h+'" max="'+somaDias(h,730)+'" value="'+esc(rtela.data)+'"></div>'+
       '<div id="rtPrev">'+prevRetTela()+'</div>'+
@@ -657,31 +655,31 @@
       '<div class="r-sec">Mensagem que você vai mandar no dia<small>Pode mudar o texto se quiser</small></div>'+
       '<textarea id="rtMsg" maxlength="700" rows="7">'+esc(rtela.msg)+'</textarea>'+
       '<button class="r-link" type="button" data-rt="sugerido"'+(rtela.editada?'':' hidden')+'>Voltar ao texto sugerido</button>'+
-      '<button class="btn main" type="button" data-rt="salvar" style="margin-top:16px">Salvar retorno</button>'+
-      (r?'<button class="ret-rem r-rem" type="button" data-rt="apagar">Remover este retorno</button>':'')+
-      '<p class="r-nota">No dia, ela aparece no Início e em Clientes, com o botão para você mandar. Nada é enviado sozinho.</p>';
+      '<button class="btn main" type="button" data-rt="salvar" style="margin-top:16px">Salvar lembrete</button>'+
+      (r?'<button class="ret-rem r-rem" type="button" data-rt="apagar">Remover este lembrete</button>':'')+
+      '<p class="r-nota">Nos 3 dias antes e no dia, o lembrete aparece no Início e no resumo do seu celular. Nada é enviado para a cliente sozinho.</p>';
     crescer($('rtMsg'));
   }
   var GRAF_CAL='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+  // quando o lembrete aparece: nos 3 dias antes da data (os que ainda não passaram) e no próprio dia
+  function avisosDe(d){var h=hojeSP(),l=[];for(var k=JANELA_RET;k>=1;k--){var x=somaDias(d,-k);if(x>=h)l.push(x)}return l}
   function prevRetTela(){
     var d=rtela.data;if(!d)return '<p class="dica">Escolha quantos dias ou outra data.</p>';
-    var sab=utc(d).getUTCDay()===6,aj=rtela.ajustado;
-    return '<div class="r-data">'+GRAF_CAL+'<div><b>'+esc(dataExtensa(d))+'</b>'+(aj?'<span>Ajustado para o sábado mais perto, seu dia de atendimento.</span>':
-      !sab&&rtAmanda()?'<span class="sab-sug">Não é sábado. <button type="button" data-rt-sab="'+sabadoPerto(d)+'">Usar '+esc(dia(sabadoPerto(d)))+'</button></span>':'')+'</div></div>';
+    var av=avisosDe(d),dias=av.map(function(x){return String(+x.slice(8,10))});
+    var txt=d===hojeSP()?'É hoje: o lembrete já aparece no Início.':av.length?'Você vai ser lembrada '+(av.length>1?'nos dias '+dias.slice(0,-1).join(', ')+' e '+dias[dias.length-1]:'no dia '+dias[0])+'/'+d.slice(5,7)+' e no próprio dia.':'Você vai ser lembrada no próprio dia.';
+    return '<div class="r-data">'+IC_SINO+'<div><b>'+esc(dataExtensa(d))+'</b><span>'+esc(txt)+'</span></div></div>';
   }
   function rtRegerar(){if(!rtela||rtela.editada)return;rtela.msg=textoRetorno(rtela.nome,rtela.assunto,rtela.foto,rtela.prof,rtela.servico);var m=$('rtMsg');if(m){m.value=rtela.msg;crescer(m)}}
-  function rtSetData(d,aj){rtela.data=d;rtela.ajustado=!!aj;var p=$('rtPrev');if(p)p.innerHTML=prevRetTela();var i=$('rtData');if(i&&i.value!==d)i.value=d}
+  function rtSetData(d){rtela.data=d;var p=$('rtPrev');if(p)p.innerHTML=prevRetTela();var i=$('rtData');if(i&&i.value!==d)i.value=d}
   document.addEventListener('click',function(e){
     if(!rtela)return;
     var c=e.target.closest('[data-rt-dias]');
-    if(c){var n=+c.getAttribute('data-rt-dias'),d=somaDias(rtela.base,n),aj=false;if(d<hojeSP())return;
-      if(rtAmanda()&&utc(d).getUTCDay()!==6){d=sabadoPerto(d);aj=true}
+    if(c){var n=+c.getAttribute('data-rt-dias'),d=somaDias(rtela.base,n);if(d<hojeSP())return;
       rtela.dias=n;rtela.outra=false;$('rtOutra').hidden=true;
-      [].forEach.call(document.querySelectorAll('#rtDias .chip'),function(x){x.setAttribute('aria-pressed',String(x===c))});rtSetData(d,aj);return}
+      [].forEach.call(document.querySelectorAll('#rtDias .chip'),function(x){x.setAttribute('aria-pressed',String(x===c))});rtSetData(d);return}
     if(e.target.closest('[data-rt-outra]')){rtela.dias=null;rtela.outra=true;$('rtOutra').hidden=false;
       [].forEach.call(document.querySelectorAll('#rtDias .chip'),function(x){x.setAttribute('aria-pressed',String(x.hasAttribute('data-rt-outra')))});
       var i=$('rtData');try{i.focus();if(i.showPicker)i.showPicker()}catch(x){}return}
-    var sb=e.target.closest('[data-rt-sab]');if(sb){rtSetData(sb.getAttribute('data-rt-sab'),false);return}
     var sg=e.target.closest('[data-rt-sug]');if(sg){rtela.assunto=sg.getAttribute('data-rt-sug');$('rtObs').value=rtela.assunto;
       if(eDePele(rtela.assunto)){rtela.foto=true;$('rtFoto').checked=true}rtRegerar();return}
     var b=e.target.closest('[data-rt]');if(!b)return;
@@ -690,7 +688,7 @@
     if(a==='sugerido'){rtela.editada=false;b.hidden=true;rtRegerar();return}
     if(retOcup)return;
     if(a==='apagar'){if(!rtela.ret)return;retOcup=true;
-      api('POST','rpc/apagar_retorno',{p_id:rtela.ret.id}).then(function(){retOcup=false;toast('Retorno removido.');var v=rtela.volta;return carregarRetornos().then(function(){irAba(v)})},function(er){retOcup=false;falha(er)});return}
+      api('POST','rpc/apagar_retorno',{p_id:rtela.ret.id}).then(function(){retOcup=false;toast('Lembrete removido.');var v=rtela.volta;return carregarRetornos().then(function(){irAba(v)})},function(er){retOcup=false;falha(er)});return}
     if(a!=='salvar')return;
     var d=rtela.data,o=($('rtObs').value||'').trim(),m=($('rtMsg').value||'').trim();
     if(!d){toast('Escolha quando ela deve voltar.',true);return}
@@ -701,14 +699,14 @@
     p.then(function(j){
       retOcup=false;b.disabled=false;
       if(!j||j.r!=='ok'){toast(j&&j.r==='data'?'Escolha uma data a partir de hoje.':j&&j.r==='dados'?'Tire o link do texto e tente de novo.':'Não deu certo. Nada foi alterado. Tente de novo.',true);return}
-      toast('Retorno marcado para '+dia(d)+'.');var v=rtela.volta;return carregarRetornos().then(function(){irAba(v)});
+      toast('Lembrete marcado para '+dia(d)+'.');var v=rtela.volta;return carregarRetornos().then(function(){irAba(v)});
     },function(er){retOcup=false;b.disabled=false;if(er==='ausente'){toast('Falta rodar a atualização do banco (arquivo supabase/atualizacao.sql).',true);return}falha(er)});
   });
   document.addEventListener('input',function(e){
     var t=e.target;if(!rtela||!t)return;
     if(t.id==='rtObs'){rtela.assunto=t.value;rtRegerar()}
     else if(t.id==='rtMsg'){crescer(t);rtela.msg=t.value;rtela.editada=true;var s=document.querySelector('[data-rt="sugerido"]');if(s)s.hidden=false}
-    else if(t.id==='rtData'&&/^\d{4}-\d\d-\d\d$/.test(t.value)){rtela.dias=null;rtSetData(t.value<hojeSP()?hojeSP():t.value,false)}
+    else if(t.id==='rtData'&&/^\d{4}-\d\d-\d\d$/.test(t.value)){rtela.dias=null;rtSetData(t.value<hojeSP()?hojeSP():t.value)}
   });
   document.addEventListener('change',function(e){var t=e.target;if(rtela&&t&&t.id==='rtFoto'){rtela.foto=t.checked;rtRegerar()}});
 
@@ -1795,7 +1793,7 @@
   function desenharClientes(){
     var el=$('cliLista'),b=$('cliBusca').value.trim().toLowerCase(),bd=b.replace(/\D/g,'');
     var nSum=(clientes||[]).filter(sumida).length,hj=hojeSP(),comRet=function(x){return retornos?retDaCliente(x):null},nRet=retornos?(clientes||[]).filter(comRet).length:0;
-    var cr=$('cliRet');cr.hidden=!retornos;cr.textContent='Retornos'+(clientes&&retornos?' ('+nRet+')':'');
+    var cr=$('cliRet');cr.hidden=!retornos;cr.textContent='Lembretes'+(clientes&&retornos?' ('+nRet+')':'');
     if(cliFiltro==='retornos'&&!retornos)cliFiltro='todas';
     $('cliSumidas').textContent='Mais de '+DIAS_SEM_VIR+' dias sem vir'+(clientes?' ('+nSum+')':'');
     [].forEach.call(document.querySelectorAll('[data-cli-f]'),function(c){c.setAttribute('aria-pressed',c.getAttribute('data-cli-f')===cliFiltro)});
@@ -1803,22 +1801,22 @@
     if(cliFiltro==='sumidas')l.sort(function(a,c){return a.ultima<c.ultima?-1:1});
     if(cliFiltro==='retornos')l.sort(function(a,c){return comRet(a).data<comRet(c).data?-1:1});
     var total=(clientes||[]).length;
-    $('cliResumo').textContent=cliFiltro==='retornos'?(nRet?'Clientes com retorno combinado, do mais perto para o mais longe.':''):cliFiltro==='sumidas'?(nSum?'Clientes sem horário marcado e que não vêm há mais de '+DIAS_SEM_VIR+' dias. Que tal chamar?':''):total?total+(total>1?' clientes':' cliente')+(b?' · '+l.length+' encontrada'+(l.length===1?'':'s'):''):'';
-    if(!l.length){el.innerHTML='<p class="vazio">'+(cliFiltro==='retornos'&&!b?'Quando você marcar o retorno de uma cliente (botão Retorno), ela aparece aqui.':cliFiltro==='sumidas'&&!b?'Nenhuma cliente há mais de '+DIAS_SEM_VIR+' dias sem vir. Ótimo sinal!':b?'Nenhuma cliente encontrada.':'As clientes aparecem aqui quando marcam o primeiro horário ou quando você as cadastra em Enviar.')+'</p>';return}
+    $('cliResumo').textContent=cliFiltro==='retornos'?(nRet?'Clientes com lembrete marcado, do mais perto para o mais longe.':''):cliFiltro==='sumidas'?(nSum?'Clientes sem horário marcado e que não vêm há mais de '+DIAS_SEM_VIR+' dias. Que tal chamar?':''):total?total+(total>1?' clientes':' cliente')+(b?' · '+l.length+' encontrada'+(l.length===1?'':'s'):''):'';
+    if(!l.length){el.innerHTML='<p class="vazio">'+(cliFiltro==='retornos'&&!b?'Quando você marcar um lembrete (botão Lembrar), a cliente aparece aqui.':cliFiltro==='sumidas'&&!b?'Nenhuma cliente há mais de '+DIAS_SEM_VIR+' dias sem vir. Ótimo sinal!':b?'Nenhuma cliente encontrada.':'As clientes aparecem aqui quando marcam o primeiro horário ou quando você as cadastra em Enviar.')+'</p>';return}
     el.innerHTML=l.map(function(x){
       var prox=x.proxima?String(x.proxima).replace('T',' '):'',pd=prox.slice(0,10),ph=prox.slice(11,16);
       var sumiu=sumida(x),z=zapCliente(x,sumiu);
       var cad=x.contato_id?(eu&&eu.socia?'<button class="btn ghost" type="button" data-acao="contato-editar" data-contato="'+esc(x.contato_id)+'">Editar contato</button>':
         (function(zc){return zc?'<a class="btn ghost" target="_blank" rel="noopener" href="'+esc(zc)+'">Pedir correção</a>':''})(zapCorrecao(x))):'';
       var rt=comRet(x),due=rt&&rt.data<=hj&&rt.status==='pendente',zr=due?zapRetorno(rt):'',podeRet=!!retornos&&!!(rt||x.ref);
-      var faixa=rt?'<div class="cli-ret'+(rt.data<hj?' atras':rt.data===hj?' hoje':'')+'">'+IC_RET.volta+'<div><b>Retorno combinado</b><span>'+esc(rt.obs||rt.servico||'Acompanhar como ela está')+'</span></div>'+pilulaRet(rt,hj)+'</div>'+
+      var faixa=rt?'<div class="cli-ret'+(rt.data<hj?' atras':rt.data===hj?' hoje':'')+'">'+IC_SINO+'<div><b>Lembrete</b><span>'+esc(rt.obs||rt.servico||'Falar com ela')+'</span></div>'+pilulaRet(rt,hj)+'</div>'+
         (zr?'<a class="btn zap" target="_blank" rel="noopener" data-ret-zap="'+esc(rt.id)+'" href="'+esc(zr)+'">'+IC_RET.zap+'Enviar mensagem de retorno</a>':'')+
         (rt.status==='enviada'?'<p class="cli-ret-env">'+IC_RET.ok+'Mensagem de retorno enviada '+esc(idade(rt.enviada_em))+'</p>':''):'';
       if(rt)sumiu=false;
       // quem já foi atendida ganha "Mensagem" (escolhe o que dizer); quem ainda não veio, só o WhatsApp
       var acoes=[!x.telefone?'<span class="vazio-z">Sem WhatsApp</span>':x.ultima?'<button type="button" class="z" data-acao="cli-msg" data-chave="'+esc(x.chave)+'">'+IC_RET.zap+'Mensagem</button>':
         '<a class="z" target="_blank" rel="noopener" href="'+esc(zapCliente(x,false))+'">'+IC_RET.zap+'WhatsApp</a>'];
-      if(podeRet)acoes.push('<button type="button"'+(rt?'':' class="r"')+' data-acao="cli-ret" data-chave="'+esc(x.chave)+'">'+IC_RET.volta+(rt?'Retorno':'Marcar retorno')+'</button>');
+      if(podeRet)acoes.push('<button type="button"'+(rt?'':' class="r"')+' data-acao="cli-ret" data-chave="'+esc(x.chave)+'">'+IC_SINO+(rt?'Lembrete':'Lembrar')+'</button>');
       acoes.push('<button type="button" data-acao="cli-obs" data-chave="'+esc(x.chave)+'">'+IC_NOTA+(x.obs?'Editar anotação':'Anotar')+'</button>');
       return '<div class="card cli'+(due?' cli-hoje':'')+'"><div class="cli-t"><b>'+esc(x.nome)+'</b>'+(x.atendimentos?'':'<span class="tag nov">Cliente nova</span>')+(x.contato_id?'<span class="tag">Cadastro travado</span>':'')+(todas()&&x.profissionais&&x.profissionais.length?'<span class="tag-prof">com '+esc(x.profissionais.map(function(i){return primeiro(nomeProf(i))}).join(', '))+'</span>':'')+'</div>'+
         '<div class="cli-d">'+(x.telefone?esc(fmtTel(x.telefone)):'Sem WhatsApp')+(x.servicos&&x.servicos.length?' · '+esc(x.servicos.join(', ')):'')+(x.faltas?' · não veio '+x.faltas+(x.faltas>1?' vezes':' vez'):'')+'</div>'+

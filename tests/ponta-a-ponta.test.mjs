@@ -448,13 +448,13 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
     const naTela = () => P2.locator('[data-aba="retorno"]:not([hidden])');
     await aba(P2, 'agenda');
     await P2.click(`[data-abrir="${idC}"]`);
-    ok(await P2.locator('#sheet [data-a=perg-retorno]').isVisible(), 'retorno: a ficha do atendimento tem "Marcar retorno"');
+    ok(await P2.locator('#sheet [data-a=perg-retorno]').isVisible() && /Lembrar desta cliente/.test(await P2.locator('#sheet [data-a=perg-retorno]').innerText()), 'lembrete: a ficha do atendimento tem "Lembrar desta cliente"');
     await P2.click('#sheet [data-a=perg-retorno]');
-    ok(await naTela().isVisible() && await P2.locator('#sheet').isHidden() && /Marcar retorno/.test(await P2.locator('#rtTit').innerText()) && /Carla Dias/.test(await P2.locator('#rtCorpo .r-cab').innerText()), 'retorno: abre numa tela própria, com o nome da cliente');
+    ok(await naTela().isVisible() && await P2.locator('#sheet').isHidden() && /Lembrar desta cliente/.test(await P2.locator('#rtTit').innerText()) && /Carla Dias/.test(await P2.locator('#rtCorpo .r-cab').innerText()), 'retorno: abre numa tela própria, com o nome da cliente');
     await P2.click('[data-rt-dias="30"]');
     const d30 = (await q(`select ($1::date + 30)::text d`, [AMANHA]))[0].d;
     const salvo30 = await P2.inputValue('#rtData');
-    ok(new Date(salvo30 + 'T12:00:00Z').getUTCDay() === 6 && Math.abs((new Date(salvo30) - new Date(d30)) / 864e5) <= 3 && /Ajustado para o sábado mais perto/.test(await P2.locator('#rtPrev').innerText()), 'retorno: "30 dias" conta a partir do atendimento e cai no sábado mais perto (a Amanda atende aos sábados)');
+    ok(salvo30 === d30 && /Contando a partir do atendimento de/.test(await P2.locator('#rtCorpo').innerText()) && /Você vai ser lembrada nos dias \d+, \d+ e \d+\/\d\d e no próprio dia\./.test(await P2.locator('#rtPrev').innerText()), 'lembrete: "30 dias" conta a partir do atendimento e diz em quais dias ela vai ser lembrada (os 3 antes e o dia)');
     ok(/Passando pra saber como você ficou depois da última sessão\. Tá tudo bem por aí\?/.test(await P2.inputValue('#rtMsg')) && !(await P2.isChecked('#rtFoto')), 'retorno: auriculoterapia começa com a pergunta geral, sem pedir foto');
     await P2.fill('#rtObs', 'o seu sono');
     ok(/^Oi, Carla! Aqui é a Amanda 💛\n\nPassando pra saber como tá o seu sono depois da última sessão\. Ficou tudo certinho\?\n\nMe conta como você tá se sentindo 😊$/.test(await P2.inputValue('#rtMsg')), 'retorno: a mensagem acompanha o que ela escreveu ("como tá o seu sono depois da última sessão")');
@@ -469,7 +469,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
     ok(await espera(async () => (await q(`select count(*)::int n from retornos where nome = 'Carla Dias' and data = $1 and obs = 'o seu sono' and mensagem like '%como tá o seu sono depois da última sessão%' and status = 'pendente'`, [salvo30]))[0].n === 1), 'retorno: fica salvo no banco com a data, o assunto e a mensagem');
     ok(await espera(async () => await P2.locator('[data-aba="agenda"]').isVisible()), 'retorno: depois de salvar, volta para a Agenda');
     await P2.click(`[data-abrir="${idC}"]`);
-    ok(await espera(async () => /Retorno/.test(await P2.locator('#sheet .ret-info').innerText().catch(() => ''))), 'retorno: a ficha mostra o retorno marcado');
+    ok(await espera(async () => /Lembrete/.test(await P2.locator('#sheet .ret-info').innerText().catch(() => ''))), 'lembrete: a ficha mostra o lembrete marcado');
     await P2.click('#sheet [data-a=fechar]');
     // chega o dia: aparece no Início
     await db.exec(`update retornos set data = '${HOJE}' where nome = 'Carla Dias'`);
@@ -500,9 +500,11 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
     const sab1 = (await q(`select (d + ((6 - extract(dow from d)::int + 7) % 7 + case when extract(dow from d)::int = 6 then 7 else 0 end))::text s from (select (public.agora_sp())::date d) t`))[0].s;
     const chipSab = P2.locator('#retornos .ret', { hasText: 'Beatriz' }).locator('[data-ret=para]').first();
     ok((await chipSab.getAttribute('data-d')) === sab1 && /^sáb, /.test(await chipSab.innerText()), 'retorno: "Adiar" oferece os próximos sábados (a Amanda atende aos sábados)');
-    await chipSab.click();
-    ok(await espera(async () => { const r = (await q(`select status, data::text d from retornos where nome = 'Beatriz Nunes'`))[0]; return r.status === 'pendente' && r.d === sab1; }), 'retorno: adiar para o próximo sábado muda a data no banco');
-    ok(await espera(async () => !(await P2.locator('#retornos .ret.atras').count()) && /\d\d\/\d\d/.test(await P2.locator('#retornos .ret', { hasText: 'Beatriz' }).locator('.ret-dt').innerText())), 'retorno: adiado, deixa de aparecer como atrasado');
+    const em2 = await dia(2);
+    await P2.fill('#adData', em2);
+    await P2.locator('#retornos .ret', { hasText: 'Beatriz' }).locator('[data-ret="adiar-data"]').click();
+    ok(await espera(async () => { const r = (await q(`select status, data::text d from retornos where nome = 'Beatriz Nunes'`))[0]; return r.status === 'pendente' && r.d === em2; }), 'lembrete: adiar para outra data muda a data no banco');
+    ok(await espera(async () => !(await P2.locator('#retornos .ret.atras').count()) && /^Em 2 dias · \d\d\/\d\d$/.test(await P2.locator('#retornos .ret', { hasText: 'Beatriz' }).locator('.ret-dt').innerText())), 'lembrete: adiado para daqui a 2 dias, continua no Início ("Em 2 dias") e deixa de ser atrasado');
     await foto(P2, 'painel-retornos', false);
     await P2.locator('#retornos .ret', { hasText: 'Beatriz' }).locator('[data-ret=sem_resposta]').click();
     ok(await espera(async () => (await q(`select status from retornos where nome = 'Beatriz Nunes'`))[0].status === 'sem_resposta' && (await P2.locator('#retornos .ret').count()) === 0), 'retorno: "Não respondeu" anota e tira da lista');
@@ -519,10 +521,10 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
     const livia = () => P2.locator('#cliLista .cli', { hasText: 'Lívia Prado' });
     const M2msg = () => P2.inputValue('#msgTxt');
     await P2.waitForSelector('#cliLista .cli:has-text("Lívia Prado")');
-    ok(/Mensagem[\s\S]*Marcar retorno[\s\S]*Anotar/.test(await livia().locator('.cli-acoes').innerText()) && (await livia().locator('.cli-acoes > *').count()) === 3, 'Clientes: cada cartão tem Mensagem, Marcar retorno e Anotar');
+    ok(/Mensagem[\s\S]*Lembrar[\s\S]*Anotar/.test(await livia().locator('.cli-acoes').innerText()) && (await livia().locator('.cli-acoes > *').count()) === 3, 'Clientes: cada cartão tem Mensagem, Lembrar e Anotar');
     await livia().locator('[data-acao="cli-ret"]').click();
     await P2.waitForSelector('[data-aba="retorno"]:not([hidden])');
-    ok(/Último atendimento/.test(await P2.locator('#rtCorpo .r-cab').innerText()) && await P2.locator('[data-rt-dias="15"]').isDisabled(), 'Clientes › Retorno: conta a partir do último atendimento (o de 15 dias já passou)');
+    ok(/Último atendimento/.test(await P2.locator('#rtCorpo .r-cab').innerText()) && /Contando a partir de hoje/.test(await P2.locator('#rtCorpo').innerText()) && (await P2.locator('[data-rt-dias="7"] small').innerText()) === (await q(`select to_char(public.agora_sp()::date + 7, 'DD/MM') t`))[0].t, 'Clientes › Lembrar: "daqui a quantos dias" conta a partir de hoje (7 dias = data certa)');
     const m0 = await P2.inputValue('#rtMsg');
     ok(m0 === 'Oi, Lívia! Aqui é a Amanda 💛\n\nPassando pra saber como tá a sua pele depois da limpeza. Ficou tudo certinho?\n\nSe puder, me manda uma foto pra eu acompanhar a evolução 😊' && await P2.isChecked('#rtFoto'), 'Clientes › Retorno: na limpeza de pele, pergunta da pele e pede uma foto');
     await P2.fill('#rtMsg', m0 + ' 🌸');
@@ -530,13 +532,24 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
     await P2.click('[data-rt-dias="45"]');
     await P2.click('[data-rt=salvar]');
     ok(await espera(async () => await P2.locator('[data-aba="clientes"]').isVisible()), 'Clientes › Retorno: salvar volta para Clientes');
-    ok(await espera(async () => /Retorno combinado/.test(await livia().innerText()) && /a sua pele/.test(await livia().locator('.cli-ret').innerText())), 'Clientes: o cartão mostra o retorno combinado');
-    ok(/Retornos \(1\)/.test(await P2.locator('#cliRet').innerText()), 'Clientes: o filtro "Retornos" mostra quantas são');
+    ok(await espera(async () => /Lembrete/.test(await livia().locator('.cli-ret').innerText()) && /a sua pele/.test(await livia().locator('.cli-ret').innerText())), 'Clientes: o cartão mostra o lembrete');
+    // o lembrete aparece no Início só nos 3 dias antes da data (e no dia)
+    await db.exec(`update retornos set data = (public.agora_sp()::date + 4) where nome = 'Lívia Prado'`);
+    await aba(P2, 'inicio'); await P2.click('#bAtualizar');
+    await P2.waitForTimeout(800);
+    ok(!(await P2.locator('#retornos .ret', { hasText: 'Lívia' }).count()), 'Início: 4 dias antes, o lembrete ainda não aparece');
+    await db.exec(`update retornos set data = (public.agora_sp()::date + 3) where nome = 'Lívia Prado'`);
+    await P2.click('#bAtualizar');
+    ok(await espera(async () => /^Em 3 dias · \d\d\/\d\d$/.test(await P2.locator('#retornos .ret', { hasText: 'Lívia' }).locator('.ret-dt').innerText().catch(() => ''))), 'Início: 3 dias antes, o lembrete aparece ("Em 3 dias")');
+    ok(/Lembretes de clientes/.test(await P2.locator('#blocoRet h2').innerText()), 'Início: o bloco se chama "Lembretes de clientes"');
+    await doMais(P2, 'clientes');
+    await P2.waitForSelector('#cliLista .cli:has-text("Lívia Prado")');
+    ok(/Lembretes \(1\)/.test(await P2.locator('#cliRet').innerText()), 'Clientes: o filtro "Lembretes" mostra quantas são');
     await livia().locator('[data-acao="cli-msg"]').click();
     ok(await espera(async () => (await M2msg()).endsWith('🌸')), 'Mensagem: com retorno combinado, "Perguntar como ela está" usa o texto do retorno');
     await P2.click('#msgVoltar'); await P2.waitForSelector('[data-aba="clientes"]:not([hidden])');
     await livia().locator('[data-acao="cli-ret"]').click();
-    ok(/Mudar retorno/.test(await P2.locator('#rtTit').innerText()) && (await P2.inputValue('#rtMsg')).endsWith('🌸'), 'Clientes › Retorno: ao mudar, mantém o texto que ela escreveu');
+    ok(/Mudar lembrete/.test(await P2.locator('#rtTit').innerText()) && (await P2.inputValue('#rtMsg')).endsWith('🌸'), 'Clientes › Retorno: ao mudar, mantém o texto que ela escreveu');
     await P2.click('[data-rt-outra]');
     await P2.fill('#rtData', HOJE);
     await P2.click('[data-rt=salvar]');
@@ -545,12 +558,12 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
     const lz = decodeURIComponent(await livia().locator('a[data-ret-zap]').getAttribute('href'));
     ok(lz.startsWith('https://wa.me/5511933332222?text=') && lz.includes('como tá a sua pele depois da limpeza') && lz.endsWith('🌸'), 'Clientes: a mensagem vai pronta, com o texto dela');
     await P2.click('[data-cli-f="retornos"]');
-    ok((await P2.locator('#cliLista .cli').count()) === 1, 'Clientes: o filtro "Retornos" mostra só quem tem retorno');
+    ok((await P2.locator('#cliLista .cli').count()) === 1, 'Clientes: o filtro "Lembretes" mostra só quem tem lembrete');
     await foto(P2, 'painel-clientes-retorno');
     await livia().locator('a[data-ret-zap]').click();
     ok(await espera(async () => (await q(`select status from retornos where nome = 'Lívia Prado'`))[0].status === 'enviada' && /Mensagem de retorno enviada/.test(await livia().innerText())), 'Clientes: depois de enviar, fica "mensagem enviada"');
     await livia().locator('[data-acao="cli-ret"]').click();
-    ok(/Hoje é o dia combinado com a Lívia/.test(await P2.locator('#rtSub').innerText()) && /Chamar de novo/.test(await P2.locator('#rtCorpo').innerText()) && /como tá a sua pele/.test(await P2.locator('#rtBolha').innerText()), 'Clientes › Retorno: no dia, a tela mostra a mensagem e o que fazer');
+    ok(/Hoje é o dia de falar com a Lívia/.test(await P2.locator('#rtSub').innerText()) && /Chamar de novo/.test(await P2.locator('#rtCorpo').innerText()) && /como tá a sua pele/.test(await P2.locator('#rtBolha').innerText()), 'Clientes › Retorno: no dia, a tela mostra a mensagem e o que fazer');
     await foto(P2, 'painel-retorno-no-dia');
     const vp0 = P2.viewportSize();
     await P2.setViewportSize({ width: 320, height: 640 });
@@ -564,7 +577,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
     await livia().locator('[data-acao="cli-ret"]').click();
     await P2.click('#rtCorpo [data-ret=agendou]');
     ok(await espera(async () => (await q(`select status from retornos where nome = 'Lívia Prado'`))[0].status === 'agendou' && await P2.locator('[data-aba="clientes"]').isVisible()), 'Clientes › Retorno: "Agendou" anota e volta para Clientes');
-    ok(await espera(async () => !(await livia().count()) || !/Retorno combinado/.test(await livia().innerText())), 'Clientes: depois que ela agendou, a faixa do retorno sai do cartão');
+    ok(await espera(async () => !(await livia().count()) || !(await livia().locator('.cli-ret').count())), 'Clientes: depois que ela agendou, a faixa do lembrete sai do cartão');
     await P2.click('[data-cli-f="todas"]');
     // limpa a cliente de teste (não atrapalha a contagem de "Mais de 10 dias sem vir" mais adiante)
     await db.exec(`delete from retornos where nome = 'Lívia Prado'; delete from horarios where nome = 'Lívia Prado'`);
