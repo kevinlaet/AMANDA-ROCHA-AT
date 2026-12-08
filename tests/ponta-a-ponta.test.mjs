@@ -1000,10 +1000,10 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await doMais(V, 'historico'); await V.waitForSelector('#hLista .hrow');
   ok((await V.locator('#hLista .hrow').count()) > 3, 'banco antigo: o histórico também funciona');
   await doMais(V, 'seguranca');
-  ok(/atualização do banco/.test(await V.locator('#gStatus').innerText()), 'banco antigo: Segurança explica que falta a atualização');
+  ok(/precisa terminar uma atualização/.test(await V.locator('#gStatus').innerText()) && !/supabase|\.sql/i.test(await V.locator('#vApp').innerText()), 'banco antigo: Segurança explica que falta a atualização, sem nome de arquivo nem termo técnico');
   ok(await V.locator('#numeros').isHidden(), 'banco antigo: o cartão de números não aparece no Início');
   await doMais(V, 'numeros');
-  await V.waitForFunction(() => /falta rodar a atualização/.test(document.getElementById('numDet').innerText));
+  await V.waitForFunction(() => /assim que o Kevin terminar uma atualização/.test(document.getElementById('numDet').innerText));
   ok(true, 'banco antigo: Seus números explica que falta a atualização');
   ok(errosV.filter((t) => !/Failed to load resource/.test(t)).length === 0, 'banco antigo: nenhum erro no console' + (errosV.filter((t) => !/Failed to load resource/.test(t)).length ? ' (' + errosV.join(' | ') + ')' : ''));
   await c.close();

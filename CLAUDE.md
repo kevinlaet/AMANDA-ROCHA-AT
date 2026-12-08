@@ -90,6 +90,12 @@ Leia este arquivo inteiro antes de mexer em qualquer coisa. Ele guarda o context
 - **Início › "Lembretes de clientes":** mostra cada lembrete a partir de 3 dias antes (`JANELA_RET = 3`), no dia e enquanto estiver atrasado.
 - **Celular:** o resumo das 6h (`resumo_do_dia`) ganhou "Lembrete para falar com: • Carla: daqui a 3 dias (12/12)" nos 3 dias antes e no dia (só o primeiro nome, nunca o assunto de saúde); sem agenda no dia, vai sozinho com o título "Bom dia! Lembretes de clientes". Só lembretes pendentes (enviada/agendou/não respondeu ficam de fora). Precisa do `atualizacao.sql` rodado e do ntfy ligado.
 
+## 4h. Aviso "falta atualizar" (08/12/2026)
+
+- A Amanda viu no Faturamento o aviso de atualização. **Conferido direto no banco (chave pública):** a atualização das várias profissionais está rodada (`meus_numeros(p_prof)`, `clientes_resumo(p_prof)` existem), mas as de 22/11 em diante **não** (`retornos_lista`, `faturamento`, `editar_retorno`, `minhas_sugestoes` dão "não encontrada"). Não é defeito: falta o Kevin rodar o `supabase/atualizacao.sql` de novo.
+- **Regra nova:** a Amanda/Sandra nunca veem nome de arquivo nem termo técnico. Os avisos viraram "… assim que o Kevin terminar uma atualização do painel" (banner, Clientes, Seus números, Faturamento, Segurança, lembretes, cadastro). A página do Kevin (`admin/sugestoes/`) continua técnica.
+- Para conferir de novo: `POST /rest/v1/rpc/faturamento` com a chave pública e `{"p_de":…,"p_ate":…,"p_prof":null}` → 404 PGRST202 = não rodado; 401 42501 = já existe.
+
 ## 5. Como trabalhar (checklist antes de entregar)
 
 1. `cd tests && npm ci && npx playwright install chromium` (uma vez), depois `npm test` (banco com PGlite + ponta a ponta com Playwright). **Todos devem passar** antes de qualquer push (hoje: 301 checagens no site, mais os do banco).

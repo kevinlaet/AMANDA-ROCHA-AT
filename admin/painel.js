@@ -700,7 +700,7 @@
       retOcup=false;b.disabled=false;
       if(!j||j.r!=='ok'){toast(j&&j.r==='data'?'Escolha uma data a partir de hoje.':j&&j.r==='dados'?'Tire o link do texto e tente de novo.':'Não deu certo. Nada foi alterado. Tente de novo.',true);return}
       toast('Lembrete marcado para '+dia(d)+'.');var v=rtela.volta;return carregarRetornos().then(function(){irAba(v)});
-    },function(er){retOcup=false;b.disabled=false;if(er==='ausente'){toast('Falta rodar a atualização do banco (arquivo supabase/atualizacao.sql).',true);return}falha(er)});
+    },function(er){retOcup=false;b.disabled=false;if(er==='ausente'){toast('Os lembretes ainda estão sendo ligados: o Kevin precisa terminar uma atualização do painel.',true);return}falha(er)});
   });
   document.addEventListener('input',function(e){
     var t=e.target;if(!rtela||!t)return;
@@ -1227,7 +1227,7 @@
   function desenharGuardiao(){
     desenharSelos();
     var st=$('gStatus');
-    if(!guard){st.className='card gst';st.innerHTML=semGuardiao?'<p>O guardião ainda não está ligado: falta rodar a atualização do banco (arquivo supabase/atualizacao.sql).</p>':'<p class="vazio">Carregando…</p>';$('gAlertas').innerHTML='';$('gAparelhos').innerHTML='';return}
+    if(!guard){st.className='card gst';st.innerHTML=semGuardiao?'<p>O guardião ainda não está ligado: o Kevin precisa terminar uma atualização do painel.</p>':'<p class="vazio">Carregando…</p>';$('gAlertas').innerHTML='';$('gAparelhos').innerHTML='';return}
     var e=estadoGuarda(),h;
     if(guard.parceira)h='<div class="gt"><span class="gi">'+ESCUDO+'</span><div><b>Sua conta</b><span>Aqui você vê os aparelhos conectados à sua conta e liga as notificações no seu celular.</span></div></div>';
     else if(e==='warn')h='<div class="gt"><span class="gi">'+ATENCAO+'</span><div><b>Proteção ligada</b><span>Desde '+esc(quandoSP(guard.pausado_em))+(guard.pausado_por==='guardião'?', ligada pelo guardião':', ligada por você')+'.</span></div></div>'+
@@ -1377,7 +1377,7 @@
     if(!clientes)$('cliLista').innerHTML='<p class="vazio">Carregando…</p>';
     return api('POST','rpc/clientes_resumo',comProf()).then(function(j){clientes=j||[];desenharClientes();desenharCadastro()},function(e){
       if(e==='sessao')return;
-      $('cliLista').innerHTML='<p class="vazio">'+(e==='ausente'?'Para ver as clientes aqui, falta rodar a atualização do banco (arquivo supabase/atualizacao.sql).':e==='rede'?'Sem conexão. Tente de novo quando a internet voltar.':'Não consegui carregar as clientes agora.')+'</p>'});
+      $('cliLista').innerHTML='<p class="vazio">'+(e==='ausente'?'As clientes aparecem aqui assim que o Kevin terminar uma atualização do painel.':e==='rede'?'Sem conexão. Tente de novo quando a internet voltar.':'Não consegui carregar as clientes agora.')+'</p>'});
   }
   function diasDesde(d){return Math.round((utc(hojeSP())-utc(d))/864e5)}
   // sem horário marcado e sem vir há mais de 10 dias
@@ -1415,7 +1415,7 @@
   function botaoOlho(){return '<button class="olho" type="button" data-num="olho" aria-pressed="'+ocultar+'" aria-label="'+(ocultar?'Mostrar os valores':'Esconder os valores')+'">'+(ocultar?OLHO_FECHADO:OLHO)+'</button>'}
   function desenharNumeros(){
     var card=$('numeros'),det=$('numDet');
-    if(!numeros){card.hidden=true;det.innerHTML='<p class="vazio">'+(semNumeros?'Para ver seus números, falta rodar a atualização do banco (arquivo supabase/atualizacao.sql).':'Carregando…')+'</p>';return}
+    if(!numeros){card.hidden=true;det.innerHTML='<p class="vazio">'+(semNumeros?'Seus números aparecem aqui assim que o Kevin terminar uma atualização do painel.':'Carregando…')+'</p>';return}
     var n=numeros,m=n.mes,fat=+m.faturamento,meta=n.meta!=null?+n.meta:null,antV=+n.anterior.faturamento;
     var mesN=+String(n.hoje).slice(5,7),mes=MESES[mesN-1],mesAnt=MESES[(mesN+10)%12];
     var alvo=meta||antV,pct=alvo?Math.min(100,Math.round(fat/alvo*100)):0,batida=!!alvo&&fat>=alvo;
@@ -1589,7 +1589,7 @@
     desenharFatTopo();
     var iv=fatIntervalo(),hj=hojeSP();
     if(!fat.linhas||fat.carregadoDe>iv.de){
-      box.innerHTML='<p class="vazio">'+(fat.carregando||!fat.erro?'Carregando…':fat.erro==='banco'?'Para ver o faturamento detalhado, falta rodar a atualização do banco (arquivo supabase/atualizacao.sql).':fat.erro==='rede'?'Sem conexão agora. Tente de novo quando a internet voltar.':'Não consegui abrir o faturamento. Tente de novo.')+'</p>';return}
+      box.innerHTML='<p class="vazio">'+(fat.carregando||!fat.erro?'Carregando…':fat.erro==='banco'?'O faturamento detalhado aparece aqui assim que o Kevin terminar uma atualização do painel.':fat.erro==='rede'?'Sem conexão agora. Tente de novo quando a internet voltar.':'Não consegui abrir o faturamento. Tente de novo.')+'</p>';return}
     var l=fatRecorte(iv.de,iv.ate),s=fatSoma(l),h='';
     var tit='Faturamento'+(fat.serv?' · '+fat.serv:'')+(fat.prof?' · '+primeiro(nomeProf(fat.prof)):'');
     h+='<div class="card num fat-res"><div class="num-l">'+esc(tit)+'</div><div class="num-v">'+dinheiro(s.f)+'</div>';
@@ -1695,7 +1695,7 @@
       var r=j&&j.r;
       if(r==='ok'||r==='existe'){toast(r==='ok'?primeiro(nome)+' cadastrada.':primeiro(nome)+' já estava cadastrada.');fecharEnvio();return carregarClientes()}
       toast(r==='dados'?'Confira o nome e o WhatsApp.':'Não deu certo. Tente de novo.',true);
-    },function(e){if(e==='ausente'){toast('Para cadastrar clientes, falta atualizar o banco (arquivo supabase/atualizacao.sql).',true);return}falha(e)})
+    },function(e){if(e==='ausente'){toast('Para cadastrar clientes, o Kevin precisa terminar uma atualização do painel.',true);return}falha(e)})
       .then(function(){b.disabled=false;desenharCadastro()});
   }
   if($('bCadastrar'))$('bCadastrar').onclick=abrirCadastro;
