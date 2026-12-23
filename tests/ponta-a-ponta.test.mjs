@@ -1704,7 +1704,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await comoAmanda(`select public.estoque_entrada($1, 'SF-9', '2026-12-15', 2, '2026-12-01', 'Compra')`, [pS]);
   await N.click('#bAtualizar');
   await doMais(N, 'supervisao');
-  await N.waitForSelector('#supRes .sup-item');
+  await N.waitForFunction(() => /Lote vencido ainda no estoque/.test(document.querySelector('#supRes')?.innerText || ''));
   const sv = await N.locator('#supRes').innerText();
   ok(/Corrigir agora/.test(sv) && /Lote vencido ainda no estoque/.test(sv) && /Venceu em 15\/12\/2026 e ainda tem 2 frascos/.test(sv) && /O que fazer:/.test(sv), 'supervisão: lote vencido aparece em "Corrigir agora", explicando o que fazer');
   ok(/Abaixo do mínimo/.test(sv) && /Tem 1 pacote; o mínimo é 2/.test(sv), 'supervisão: produto abaixo do mínimo, em linguagem simples');
@@ -1983,8 +1983,9 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await N.click('[data-hseg="agenda"]');
   await aba(N, 'inicio'); await N.click('[data-vid-mais]'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('início');
   await doMais(N, 'caixa'); await N.waitForSelector('#cxRes .cx-pend');
+  await N.locator('#cxRes [data-cx-pend]').first().waitFor({ state: 'visible' }); await N.waitForTimeout(300);
   const lancar = await N.locator('#cxRes [data-cx-pend]').first().boundingBox();
-  if (lancar.height > 50) largos.push('botão Lançar quebrou');
+  if (!lancar || lancar.height > 50) largos.push('botão Finalizar quebrou');
   await N.click('[data-cx-novo="entrada"]'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('lançar');
   await N.click('#envio [data-acao="fecharEnvio"]');
   await N.locator('#cxRes [data-cx-pend]').first().click(); await N.waitForSelector('#envio:not([hidden]) #cxValor'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('finalizar');
