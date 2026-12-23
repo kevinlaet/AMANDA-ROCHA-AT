@@ -1161,7 +1161,7 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
   ok((await foto()) !== antes && (await nq(`select count(*)::int n from horarios where servico = 'Limpeza de pele'`))[0].n === 3, 'os horários antigos continuam guardados como foram marcados');
 }
 
-// 14. Acessos antigos: a lista "Aparelhos conectados" não cresce para sempre (limpeza semanal)
+// 14. Acessos antigos: a lista "Aparelhos conectados" não cresce para sempre (limpeza semanal; o painel fica aberto 30 dias)
 {
   const la = await criarBanco();
   const nq = async (s, p) => (await la.db.query(s, p)).rows;
@@ -1175,9 +1175,9 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
   await sit();
   const foto = async () => JSON.stringify(await nq(`select (select count(*) from horarios) h, (select count(*) from clientes) c, (select count(*) from profissionais) p, (select count(*) from retornos) r`));
   const antes = await foto();
-  // um login por dia deixou uma sessão pendurada
-  const recentes = [await ses(1), await ses(2), await ses(3), await ses(6)];
-  const velhas = [await ses(8), await ses(9), await ses(12), await ses(40)];
+  // cada login deixou uma sessão pendurada
+  const recentes = [await ses(1), await ses(8), await ses(20), await ses(29)];
+  const velhas = [await ses(31), await ses(40), await ses(60), await ses(90)];
   // alertas: "Novo acesso" antigo e recente, grave antigo ainda não visto, aviso antigo já visto
   await nq(`insert into alertas (em, tipo, nivel, titulo, detalhe, chave, visto_em) values
     (now() - interval '8 days', 'aparelho', 'aviso', 'Novo acesso ao painel', $1, 'teste:ap-velho', null),
@@ -1188,23 +1188,23 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
   await nq(`insert into aparelhos_vistos (session_id, visto_em) values (gen_random_uuid(), now() - interval '40 days'), ($1, now() - interval '40 days')
             on conflict (session_id) do update set visto_em = excluded.visto_em`, [recentes[3]]);
   const g = await sit();
-  ok(!(await existe(velhas[0])) && !(await existe(velhas[1])) && !(await existe(velhas[2])) && !(await existe(velhas[3])), 'acessos: ao abrir o painel, as sessões sem uso há mais de 7 dias saem');
-  ok((await Promise.all(recentes.map(existe))).every(Boolean) && await existe(atual) && g.aparelhos.length === 5, 'acessos: as da última semana e a deste aparelho ficam (a lista mostra só elas)');
+  ok(!(await existe(velhas[0])) && !(await existe(velhas[1])) && !(await existe(velhas[2])) && !(await existe(velhas[3])), 'acessos: ao abrir o painel, as sessões com mais de 30 dias saem');
+  ok((await Promise.all(recentes.map(existe))).every(Boolean) && await existe(atual) && g.aparelhos.length === 5, 'acessos: as dos últimos 30 dias e a deste aparelho ficam (ninguém é desconectado antes dos 30 dias)');
   const chaves = (await nq(`select chave from alertas where chave like 'teste:%' order by chave`)).map((x) => x.chave).join();
   ok(chaves === 'teste:ap-novo,teste:grave', 'acessos: o aviso "Novo acesso" com mais de 7 dias sai; o alerta grave ainda não visto fica; aviso já visto há 90 dias sai');
   ok((await nq(`select count(*)::int n from aparelhos_vistos where visto_em < now() - interval '30 days'`))[0].n === 1, 'acessos: a memória de aparelhos esquece sessões que já sumiram e guarda as que ainda existem');
-  // a sessão em uso nunca sai, mesmo parada há dias
-  await nq(`update auth.sessions set updated_at = now() - interval '10 days', created_at = now() - interval '10 days' where id = $1`, [atual]);
+  // a sessão em uso nunca sai pelo painel, mesmo antiga
+  await nq(`update auth.sessions set updated_at = now() - interval '40 days', created_at = now() - interval '40 days' where id = $1`, [atual]);
   await sit();
-  ok(await existe(atual), 'acessos: a sessão deste aparelho nunca é apagada, mesmo parada há dias');
+  ok(await existe(atual), 'acessos: a sessão que está abrindo o painel nunca é apagada por ele');
   // toda semana pelo pg_cron (sem ninguém logado), para todas as contas
   await nq(`insert into auth.users (email) values ('parceira@teste.com')`);
   const outra = (await nq(`select id from auth.users where email = 'parceira@teste.com'`))[0].id;
-  const oV = await ses(9, outra), oN = await ses(1, outra);
+  const oV = await ses(35, outra), oN = await ses(25, outra);
   const job = (await nq(`select schedule, command from cron.job where jobname = 'amanda-limpa-acessos'`))[0];
   ok(job && job.schedule === '23 6 * * 1' && job.command === 'select public.limpar_acessos()', 'acessos: a limpeza está agendada toda segunda de madrugada');
   await la.db.exec(job.command);
-  ok(!(await existe(oV)) && await existe(oN) && !(await existe(atual)), 'acessos: a limpeza da semana vale para todas as contas (sem uso há 7 dias sai; o resto fica)');
+  ok(!(await existe(oV)) && await existe(oN) && !(await existe(atual)), 'acessos: a limpeza da semana vale para todas as contas (mais de 30 dias sai; o resto fica)');
   ok((await foto()) === antes, 'acessos: horários, clientes, profissionais e retornos não são tocados');
   ok(!!(await la.como('anon', null, () => tenta(nq('select public.limpar_acessos()')))).erro && !!(await la.como('authenticated', EMAIL_ADMIN, () => tenta(nq('select public.limpar_acessos()')))).erro, 'acessos: ninguém chama a limpeza por fora (só o painel e o agendamento)');
 }

@@ -1784,7 +1784,7 @@ begin
   if v_socia then
     delete from public.eventos where em < now() - interval '7 days';
   end if;
-  -- acessos sem uso há 7 dias saem da lista (também roda toda semana pelo pg_cron)
+  -- acessos com mais de 30 dias saem da lista (também roda toda semana pelo pg_cron)
   perform public.limpar_acessos();
 
   -- aparelhos conectados (sessões de login); se o Supabase não permitir ler, segue sem a lista
@@ -4555,10 +4555,11 @@ update public.servicos
                      'Limpeza profunda: Remove impurezas, cravos e células mortas. A pele fica mais limpa, leve e com viço. Um momento de relaxamento só seu.');
 
 -- ---------------------------------------------------------------------
--- Acessos antigos (23/12/2026): cada login do dia abre uma sessão nova e a de
--- ontem ficava pendurada em "Aparelhos conectados" (a lista não parava de
--- crescer). Toda semana, e sempre que o painel abre: sessões sem uso há 7 dias
--- saem (e deixam de valer), os avisos "Novo acesso ao painel" com mais de 7
+-- Acessos antigos (23/12/2026): cada login abre uma sessão nova e a anterior
+-- ficava pendurada em "Aparelhos conectados" (a lista não parava de crescer).
+-- O painel fica aberto por 30 dias e depois pede a senha: toda semana, e
+-- sempre que o painel abre, as sessões com mais de 30 dias saem (e deixam de
+-- valer também no servidor), os avisos "Novo acesso ao painel" com mais de 7
 -- dias saem, e os outros alertas já vistos saem depois de 90 dias. Os alertas
 -- graves que ela ainda não viu ficam. Horários, clientes, profissionais e
 -- retornos não são tocados.
@@ -4574,7 +4575,7 @@ declare
 begin
   begin
     delete from auth.sessions x
-     where coalesce(x.updated_at, x.created_at) < now() - interval '7 days'
+     where x.created_at < now() - interval '30 days'
        and x.id is distinct from nullif(auth.jwt() ->> 'session_id', '')::uuid;
     get diagnostics n = row_count;
     -- a memória dos aparelhos já vistos: só some depois que a sessão sumiu (fica sempre a mais nova)

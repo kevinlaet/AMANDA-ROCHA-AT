@@ -102,19 +102,19 @@
       .then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(!r.ok){var e=new Error('auth');e.status=r.status;throw e}return j})},
             function(){var e=new Error('rede');e.rede=true;throw e});
   }
-  // novo login (email informado) começa a contar as 24 horas; renovar o token mantém o início e a "linha de base" dos alertas
+  // novo login (email informado) começa a contar os 30 dias; renovar o token mantém o início e a "linha de base" dos alertas
   function paraSessao(j,email){return {token:j.access_token,refresh:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000-120000,
     email:String(email||(j.user&&j.user.email)||(sess&&sess.email)||'').toLowerCase(),inicio:email||!sess?Date.now():(sess.inicio||Date.now()),
     base:email||!sess?undefined:sess.base}}
-  // por segurança, o painel fica aberto por 24 horas e pede a senha uma vez por dia
-  var VINTE_QUATRO_HORAS=24*3600*1000;
+  // o painel fica aberto por 30 dias e depois pede a senha de novo (algo estranho desconecta na hora: acessoEstranho, alertaNovo)
+  var TRINTA_DIAS=30*24*3600*1000;
   if(sess&&!sess.inicio){sess.inicio=Date.now();salvar(sess)}
-  function expirou(){return !!(sess&&Date.now()-(sess.inicio||0)>VINTE_QUATRO_HORAS)}
+  function expirou(){return !!(sess&&Date.now()-(sess.inicio||0)>TRINTA_DIAS)}
   function encerrar(msg,escopo){var fim=sairServidor(escopo);salvar(null);rows=[];guard=null;clientes=null;hist.ok=false;sugs=undefined;ola=null;olaPronto=false;retornos=null;rtela=null;msgTela=null;zerarFat();fat.prof='';fat.serv='';fat.fp=null;$('ola').hidden=true;irAba('inicio');mostrar(msg);return fim}
-  var MSG_24H='Por segurança, o painel pede a senha uma vez por dia. Entre de novo, por favor.';
-  function msgExpirou(){return MSG_24H}
+  var MSG_30D='Por segurança, o painel pede a senha a cada 30 dias. Entre de novo, por favor.';
+  function msgExpirou(){return MSG_30D}
   // fecha no servidor a sessão que venceu (só a deste aparelho). O token dura 1 hora: se já venceu, renova antes;
-  // sem isso, cada dia deixava um acesso pendurado na lista "Aparelhos conectados"
+  // sem isso, cada login deixava um acesso pendurado na lista "Aparelhos conectados"
   function fecharNoServidor(s0){
     if(!s0)return;
     (Date.now()<s0.exp?Promise.resolve(s0.token):auth('token?grant_type=refresh_token',{refresh_token:s0.refresh}).then(function(j){return j.access_token}))

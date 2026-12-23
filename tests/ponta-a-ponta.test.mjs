@@ -1226,20 +1226,20 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await c3.close();
   SENHAS[EMAIL_ADMIN] = 'certa';
 
-  // sessão de 24 horas: fica aberta o dia todo e pede a senha uma vez por dia
+  // sessão de 30 dias: fica aberta e pede a senha de novo depois de 30 dias
   // espera o painel terminar de gravar a sessão (linha de base dos alertas) antes de mexer no relógio dela
-  await M.waitForFunction(() => { try { const s = JSON.parse(localStorage.getItem('amanda-sess') || 'null'); return !!(s && s.base != null); } catch (e) { return false; } }); await M.evaluate(() => { const s = JSON.parse(localStorage.getItem('amanda-sess')); s.inicio = Date.now() - 13 * 3600 * 1000; localStorage.setItem('amanda-sess', JSON.stringify(s)); });
+  await M.waitForFunction(() => { try { const s = JSON.parse(localStorage.getItem('amanda-sess') || 'null'); return !!(s && s.base != null); } catch (e) { return false; } }); await M.evaluate(() => { const s = JSON.parse(localStorage.getItem('amanda-sess')); s.inicio = Date.now() - 29 * 24 * 3600 * 1000; localStorage.setItem('amanda-sess', JSON.stringify(s)); });
   await M.reload();
   await M.waitForSelector('#vApp:not([hidden])');
-  ok(await M.locator('#vLogin').isHidden(), '13 horas depois continua conectada, sem pedir a senha');
-  // como na vida real: o token de 1 hora já venceu quando ela volta no dia seguinte
+  ok(await M.locator('#vLogin').isHidden(), '29 dias depois continua conectada, sem pedir a senha');
+  // como na vida real: o token de 1 hora já venceu quando ela volta
   const sidM = await M.evaluate(() => JSON.parse(localStorage.getItem('amanda-sess')).refresh.slice(4));
-  await M.evaluate(() => { const s = JSON.parse(localStorage.getItem('amanda-sess')); s.inicio = Date.now() - 25 * 3600 * 1000; s.token = 'tok:vencido'; s.exp = Date.now() - 60000; localStorage.setItem('amanda-sess', JSON.stringify(s)); });
+  await M.evaluate(() => { const s = JSON.parse(localStorage.getItem('amanda-sess')); s.inicio = Date.now() - 31 * 24 * 3600 * 1000; s.token = 'tok:vencido'; s.exp = Date.now() - 60000; localStorage.setItem('amanda-sess', JSON.stringify(s)); });
   await M.reload();
   await M.waitForSelector('#vLogin:not([hidden])');
-  ok(/uma vez por dia/.test(await M.locator('#mLogin').innerText()), 'depois de 24 horas o painel pede a senha de novo, explicando o motivo');
+  ok(/a cada 30 dias/.test(await M.locator('#mLogin').innerText()), 'depois de 30 dias o painel pede a senha de novo, explicando o motivo');
   let fechou = false; for (let i = 0; i < 50 && !fechou; i++) { fechou = (await q(`select count(*)::int n from auth.sessions where id::text = $1`, [sidM]))[0].n === 0; if (!fechou) await M.waitForTimeout(120); }
-  ok(fechou, 'depois de 24 horas, o acesso de ontem sai da lista "Aparelhos conectados" (mesmo com o token de 1 hora já vencido)');
+  ok(fechou, 'depois de 30 dias, o acesso antigo sai da lista "Aparelhos conectados" (mesmo com o token de 1 hora já vencido)');
   await c.close();
 
   // login: e-mail lembrado, sem opção de "manter 30 dias", e a senha nunca fica guardada
@@ -1247,12 +1247,12 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
     const cm = await contexto(IPHONE);
     const L = await cm.newPage();
     await L.goto(BASE + 'admin/');
-    ok((await L.locator('#manter').count()) === 0 && /24 horas/.test(await L.locator('#fLogin').innerText()), 'login: não há mais "manter 30 dias"; avisa que fica conectada por 24 horas');
+    ok((await L.locator('#manter').count()) === 0 && /conectada por 30 dias/.test(await L.locator('#fLogin').innerText()), 'login: sem caixinha para marcar; avisa que fica conectada por 30 dias');
     await L.fill('#email', EMAIL_ADMIN); await L.fill('#senha', 'certa'); await L.click('#bLogin');
     await L.waitForSelector('#vApp:not([hidden])');
     const guardado = await L.evaluate(() => Object.keys(localStorage).map((k) => k + '=' + localStorage.getItem(k)).join('\n'));
     ok(!/certa/.test(guardado.replace(/amanda-sess=.*/g, '')) && !/"password"|"senha"/.test(guardado), 'a senha nunca fica guardada no aparelho');
-    await L.waitForFunction(() => { try { const s = JSON.parse(localStorage.getItem('amanda-sess') || 'null'); return !!(s && s.base != null); } catch (e) { return false; } }); await L.evaluate(() => { const s = JSON.parse(localStorage.getItem('amanda-sess')); s.inicio = Date.now() - 25 * 3600 * 1000; localStorage.setItem('amanda-sess', JSON.stringify(s)); });
+    await L.waitForFunction(() => { try { const s = JSON.parse(localStorage.getItem('amanda-sess') || 'null'); return !!(s && s.base != null); } catch (e) { return false; } }); await L.evaluate(() => { const s = JSON.parse(localStorage.getItem('amanda-sess')); s.inicio = Date.now() - 31 * 24 * 3600 * 1000; localStorage.setItem('amanda-sess', JSON.stringify(s)); });
     await L.reload();
     await L.waitForSelector('#vLogin:not([hidden])');
     ok((await L.inputValue('#email')) === EMAIL_ADMIN && (await L.inputValue('#senha')) === '', 'no login seguinte: e-mail já preenchido e senha vazia (vem do Chaveiro do celular)');
