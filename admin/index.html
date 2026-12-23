@@ -205,6 +205,8 @@ label.check input{width:22px;height:22px;accent-color:var(--teal)}
 .lista{margin-top:16px;background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .lista button{display:flex;align-items:center;gap:14px;width:100%;padding:14px 16px;min-height:72px;background:none;border:0;border-top:1px solid var(--line);text-align:left}
 .lista button:first-child{border-top:0}
+.mais-g{margin:22px 4px -6px;font:700 12px/1.2 Montserrat,sans-serif;letter-spacing:1.6px;text-transform:uppercase;color:var(--muted)}
+.mais-g:first-of-type{margin-top:14px}
 .li-ic{flex:0 0 42px;height:42px;border-radius:12px;background:#E9F4F1;color:var(--teal);display:grid;place-items:center}
 .li-ic svg{width:22px;height:22px}
 .li-tx{flex:1;min-width:0;display:grid;gap:1px}
@@ -606,6 +608,50 @@ button.ola-chip{cursor:pointer}
 .tar-tx small{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;color:var(--muted);font-weight:700}
 .tar-p{display:inline-flex;align-items:center;gap:5px}
 .tar-q{white-space:nowrap}
+/* material de cada atendimento e "Finalizar atendimento" */
+.serv{flex-wrap:wrap}
+.serv>.kit-r{flex-basis:100%;margin-top:0}
+.serv .kit-r span,.serv .kit-r b{font-size:inherit;color:inherit}
+.serv .kit-r .kit-n{font-size:14px;color:var(--ink)}
+.serv .kit-r .kit-rt{font-size:11px;color:var(--muted)}
+.serv .kit-r small b{color:var(--teal)}
+.kit-r{display:flex;flex-direction:column;gap:2px;width:100%;margin-top:10px;padding:10px 12px;border:1px dashed #D9C2AC;border-radius:12px;background:#FFFBF6;text-align:left;font:600 13px/1.4 Montserrat,sans-serif;color:var(--ink)}
+.kit-r .kit-rt{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);font-weight:700}
+.kit-r small{font-size:12.5px;color:var(--muted);font-weight:600}
+.kit-r small b{color:var(--teal);font-weight:700}
+.kit-r.vazio{flex-direction:row;align-items:center;gap:6px;color:var(--teal);border-color:var(--line);background:none;min-height:44px}
+.kit-r.vazio svg{width:16px;height:16px;flex:none}
+.kit-l{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
+.kit-it{display:grid;grid-template-columns:minmax(0,1fr) 72px 62px;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid var(--line)}
+.kit-it:first-child{border-top:0}
+.kit-it label{margin:0;display:flex;flex-direction:column;min-width:0}
+.kit-it label b{font-size:15px;overflow-wrap:anywhere}
+.kit-it label small{font-size:12.5px;color:var(--muted);font-weight:500}
+.kit-it input{min-height:46px;padding:8px 10px;text-align:center}
+.kit-un{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.kit-tot{margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--sand);display:flex;flex-direction:column;gap:6px;font-size:14px}
+.kit-tot div{display:flex;justify-content:space-between;gap:10px}
+.kit-tot b{white-space:nowrap}
+.kit-tot .kh b{color:var(--teal)}
+.kit-tot p{margin:0;font-size:12.5px;color:var(--muted)}
+.fz-mat{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.fz-mat .check{margin-top:0}
+.fz-mat ul{margin:6px 0 0;padding-left:22px;font-size:14px;color:var(--ink)}
+.fz-mat li.falta{color:var(--bad)}
+.fz-mat li small{font-size:12.5px}
+.fz-falta{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
+.fz-conta{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:13px;color:var(--muted)}
+.fz-conta:empty{display:none}
+.fz-conta b{color:var(--teal)}
+.fz-res{margin:4px 0 0;padding:0;list-style:none;font-size:14.5px;display:flex;flex-direction:column;gap:4px}
+.fz-res.falta li{color:var(--bad)}
+.est-custo{display:flex;justify-content:space-between;gap:10px;margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--sand);font-size:14px}
+.tar-a{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:var(--teal)}
+.tar-a svg{width:13px;height:13px;flex:none}
+.tar-a.ok{color:var(--muted)}
+.tar-av{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.tar-av label{margin-top:0}
+[data-tar-av] svg{width:15px;height:15px;vertical-align:-2px;margin-right:5px}
 .tar-q.hoje{color:var(--warn)}
 .tar-q.atr{color:var(--bad)}
 .tar.feita .tar-tx>span{text-decoration:line-through;color:var(--muted);font-weight:500}
@@ -836,16 +882,23 @@ button.ola-chip{cursor:pointer}
     </section>
 
     <section class="aba" data-aba="mais" hidden>
-    <div class="aba-topo"><h2 class="aba-t">Mais</h2><p>Números, caixa, estoque, clientes, preços, segurança e ajuda.</p></div>
+    <div class="aba-topo"><h2 class="aba-t">Mais</h2><p>Tudo do seu negócio, separado por assunto.</p></div>
+    <h3 class="mais-g">Dia a dia</h3>
     <div class="lista">
         <button type="button" data-ir="tarefas"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L6.8 5M3.5 12l1.2 1.2 2.1-2.2M3.5 18l1.2 1.2 2.1-2.2"/></svg></span><span class="li-tx"><b>Tarefas <span class="badge" id="nTar" hidden></span></b><small>O que você precisa fazer, por prioridade</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" data-ir="numeros"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="li-tx"><b>Seus números</b><small>Atendimentos, faturamento e meta do mês</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="clientes"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c1-4 4-6 7-6s6 2 7 6"/><path d="M16 4a4 4 0 0 1 0 8M22 21c-.5-2.5-2-4.3-4-5.3"/></svg></span><span class="li-tx"><b>Clientes</b><small>Ficha de cada cliente: última vez, próximo horário e o que ela procura</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" data-ir="perfil"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V10M9 21V4M15 21v-8M21 21v-5"/></svg></span><span class="li-tx"><b>Perfil das clientes</b><small>Resumo do que você anotou nas fichas</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="caixa"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="13" rx="3"/><path d="M16 12.5h2M2 10h20"/><path d="M6 6l9-3 1.2 3"/></svg></span><span class="li-tx"><b>Caixa</b><small>Entradas, saídas e saldo</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" data-ir="estoque"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg></span><span class="li-tx"><b>Estoque</b><small>Produtos e materiais, com lote e validade</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+    <h3 class="mais-g">Meu negócio</h3>
+    <div class="lista">
+        <button type="button" data-ir="numeros"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="li-tx"><b>Seus números</b><small>Atendimentos, faturamento e meta do mês</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" data-ir="estoque"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg></span><span class="li-tx"><b>Estoque</b><small>Produtos e materiais que você usa</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" data-ir="perfil"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V10M9 21V4M15 21v-8M21 21v-5"/></svg></span><span class="li-tx"><b>Perfil das clientes</b><small>Resumo do que você anotou nas fichas</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="supervisao" id="mSup"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span><span class="li-tx"><b>Supervisão <span class="badge" id="nSup" hidden></span></b><small id="mSupT">Confere o estoque e o caixa e avisa o que olhar</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" data-ir="servicos"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4L13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><span class="li-tx"><b>Serviços e preços</b><small>O que aparece no site para a cliente escolher</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    </div>
+    <h3 class="mais-g">Ajustes</h3>
+    <div class="lista">
+        <button type="button" data-ir="servicos"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4L13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><span class="li-tx"><b>Serviços e preços</b><small>Preços, tempo e o material de cada um</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="profissionais" id="mProf" hidden><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><circle cx="16.5" cy="9" r="3"/><path d="M1.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M14.5 14.6c3.4-.6 6.4 1.2 7.5 5.4"/></svg></span><span class="li-tx"><b>Profissionais</b><small>Quem atende no salão e o que cada uma pode ver</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="historico"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="li-tx"><b>Histórico</b><small>O que mudou, e desfazer se precisar</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="seguranca"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span class="li-tx"><b>Segurança</b><small>Guardião do site e aparelhos conectados</small></span><em class="st" id="mSeg" hidden></em><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -892,7 +945,7 @@ button.ola-chip{cursor:pointer}
     <div id="cxRes"><p class="vazio">Carregando…</p></div>
     <details class="ajuda"><summary>Como funciona</summary><ul>
       <li><b>Entrada</b> é o dinheiro que entrou: um atendimento pago ou outra coisa (por exemplo, a venda de um produto).</li>
-      <li>Quando um atendimento já aconteceu, ele aparece em <b>Atendimentos para lançar</b>. É só tocar em Lançar: nome, procedimento e valor já vêm prontos.</li>
+      <li>Quando um atendimento já aconteceu, ele aparece em <b>Atendimentos para finalizar</b>. Toque em Finalizar: nome, procedimento e valor já vêm prontos, e o material de sempre sai do estoque junto.</li>
       <li><b>Saída</b> é o que você pagou: material, produto, conta, aluguel.</li>
       <li>Para mudar ou apagar, toque no lançamento. O painel sempre pede para confirmar e guarda o antes e o depois.</li>
     </ul></details>

@@ -1908,6 +1908,8 @@ declare
   n integer;
   m integer;
   v_lem text;
+  k integer;
+  v_tar text;
   p record;
   v_algum boolean := false;
   v_enviou boolean := false;
@@ -1933,13 +1935,27 @@ begin
                  where r.profissional = $1 and r.status = 'pendente' and r.data between $2 and $2 + 3$q$
         into m, v_lem using p.id, v_hoje;
     end if;
-    if coalesce(n, 0) > 0 or coalesce(m, 0) > 0 then
+    -- tarefas de hoje e atrasadas (e as urgentes sem data), as mais importantes primeiro
+    k := 0; v_tar := null;
+    if to_regclass('public.tarefas') is not null then
+      execute $q$select count(*)::int,
+                       string_agg('• ' || public.sem_telefone(left(x.texto, 80))
+                                  || case when x.para < $2 then ' (atrasada)' when x.prioridade = 1 then ' (urgente)' else '' end,
+                                  chr(10) order by x.prioridade, x.para nulls last, x.criada_em)
+                  from (select * from public.tarefas t
+                         where t.profissional = $1 and t.feita_em is null and t.apagada_em is null
+                           and (t.para <= $2 or (t.para is null and t.prioridade = 1))
+                         order by t.prioridade, t.para nulls last, t.criada_em limit 6) x$q$
+        into k, v_tar using p.id, v_hoje;
+    end if;
+    if coalesce(n, 0) > 0 or coalesce(m, 0) > 0 or coalesce(k, 0) > 0 then
       v_algum := true;
       if public.notificar_profissional(p.id,
-           case when coalesce(n, 0) > 0 then 'Bom dia! Sua agenda de hoje' else 'Bom dia! Lembretes de clientes' end,
+           case when coalesce(n, 0) > 0 then 'Bom dia! Sua agenda de hoje' when coalesce(m, 0) > 0 then 'Bom dia! Lembretes de clientes' else 'Bom dia! Suas tarefas de hoje' end,
            case when coalesce(n, 0) > 0 then 'Você tem ' || n || case when n = 1 then ' agendamento' else ' agendamentos' end || ' para hoje:' || chr(10) || v_lista else '' end
-           || case when coalesce(m, 0) > 0 then case when coalesce(n, 0) > 0 then chr(10) || chr(10) else '' end || 'Lembrete para falar com:' || chr(10) || v_lem else '' end,
-           3, case when coalesce(n, 0) > 0 then 'sunny' else 'bell' end) then
+           || case when coalesce(m, 0) > 0 then case when coalesce(n, 0) > 0 then chr(10) || chr(10) else '' end || 'Lembrete para falar com:' || chr(10) || v_lem else '' end
+           || case when coalesce(k, 0) > 0 then case when coalesce(n, 0) + coalesce(m, 0) > 0 then chr(10) || chr(10) else '' end || 'Tarefas para hoje:' || chr(10) || v_tar else '' end,
+           3, case when coalesce(n, 0) > 0 then 'sunny' when coalesce(m, 0) > 0 then 'bell' else 'memo' end) then
         v_enviou := true;
       end if;
     end if;
@@ -3173,6 +3189,45 @@ create trigger lotes_audita after update or delete on public.lotes for each row 
 drop trigger if exists estoque_mov_audita on public.estoque_mov;
 create trigger estoque_mov_audita after insert or update or delete on public.estoque_mov for each row execute function public.audita();
 
+-- Produto que não vence (algodão, luva): sem lote nem validade na tela; o painel guarda tudo num "lote geral" sem data.
+-- Produto que vence continua exigindo lote e validade (o banco recusa lote sem validade nesses).
+alter table public.produtos add column if not exists vence boolean not null default true;
+alter table public.lotes alter column validade drop not null;
+-- quanto ela pagou na entrada (para saber quanto custa cada procedimento) e o atendimento em que o material foi usado
+alter table public.estoque_mov add column if not exists custo numeric(10,2) check (custo is null or (custo >= 0 and custo <= 999999));
+alter table public.estoque_mov add column if not exists horario_id uuid references public.horarios (id) on delete set null;
+create index if not exists estoque_mov_horario on public.estoque_mov (horario_id) where horario_id is not null;
+
+create or replace function public.lote_valida()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.validade is null and coalesce((select p.vence from public.produtos p where p.id = new.produto_id), true) then
+    raise exception 'lote sem validade' using errcode = '23502';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists lotes_valida on public.lotes;
+create trigger lotes_valida before insert or update of validade, produto_id on public.lotes
+  for each row execute function public.lote_valida();
+
+-- Quanto custa 1 unidade do produto: média do que ela pagou nas entradas (as desfeitas não contam)
+create or replace function public.custo_un(p_produto uuid)
+returns numeric
+language sql
+stable
+set search_path = ''
+as $$
+  select round(sum(m.custo) / nullif(sum(m.quantidade), 0), 4)
+    from public.estoque_mov m
+   where m.produto_id = p_produto and m.tipo = 'entrada' and m.custo is not null and m.desfaz is null
+     and not exists (select 1 from public.estoque_mov u where u.desfaz = m.id)
+$$;
+
 create or replace function public.conferencia_mov(p_produto uuid, p_lote uuid, p_tipo text, p_quantidade numeric, p_data date, p_motivo text, p_criado timestamptz)
 returns text
 language sql
@@ -3201,16 +3256,19 @@ immutable
 set search_path = ''
 as $$
   select public.qtd_txt(p) || ' ' ||
-    case when coalesce(u, '') in ('', 'un', 'unidade') then case when p = 1 then 'unidade' else 'unidades' end
-         when p = 1 or u ~* '^(ml|g|kg|l|mg|cm|m)$' then u
+    case when coalesce(u, '') in ('', 'un', 'unidade') then case when abs(p) > 0 and abs(p) < 2 then 'unidade' else 'unidades' end
+         when (abs(p) > 0 and abs(p) < 2) or u ~* '^(ml|g|kg|l|mg|cm|m)$' then u
          when lower(u) = 'par' then 'pares'
          when u ~* '[aeiouáéó]$' then u || 's'
          when u ~* '[rz]$' then u || 'es'
          else u end
 $$;
 
--- Cria ou muda um produto (nome, unidade, mínimo). Resposta: {r, id}
-create or replace function public.produto_salvar(p_id uuid, p_nome text, p_unidade text, p_minimo numeric, p_prof text default null)
+-- Cria ou muda um produto (nome, unidade, mínimo e se tem validade). Resposta: {r, id}
+-- Passar a controlar a validade só quando não há estoque sem validade (senão ficaria um lote sem data).
+drop function if exists public.produto_salvar(uuid, text, text, numeric, text);
+create or replace function public.produto_salvar(p_id uuid, p_nome text, p_unidade text, p_minimo numeric, p_prof text default null,
+  p_vence boolean default null)
 returns json
 language plpgsql
 security definer
@@ -3234,7 +3292,11 @@ begin
     if exists (select 1 from public.produtos x where x.profissional = p.profissional and x.ativo and x.id <> p_id and lower(x.nome) = lower(v_nome)) then
       return json_build_object('r', 'repetido');
     end if;
-    update public.produtos set nome = v_nome, unidade = v_un, minimo = round(p_minimo, 2) where id = p_id;
+    if coalesce(p_vence, p.vence) and not p.vence
+       and exists (select 1 from public.lotes l where l.produto_id = p_id and l.validade is null and l.quantidade > 0) then
+      return json_build_object('r', 'sem_validade', 'tem', (select sum(l.quantidade) from public.lotes l where l.produto_id = p_id and l.validade is null));
+    end if;
+    update public.produtos set nome = v_nome, unidade = v_un, minimo = round(p_minimo, 2), vence = coalesce(p_vence, vence) where id = p_id;
     return json_build_object('r', 'ok', 'id', p_id, 'aud', public.ultima_aud(p_id));
   end if;
   if v_prof is null or not public.posso(v_prof) then
@@ -3243,15 +3305,20 @@ begin
   if exists (select 1 from public.produtos x where x.profissional = v_prof and x.ativo and lower(x.nome) = lower(v_nome)) then
     return json_build_object('r', 'repetido');
   end if;
-  insert into public.produtos (profissional, nome, unidade, minimo) values (v_prof, v_nome, v_un, round(p_minimo, 2)) returning id into v_id;
+  insert into public.produtos (profissional, nome, unidade, minimo, vence) values (v_prof, v_nome, v_un, round(p_minimo, 2), coalesce(p_vence, true))
+  returning id into v_id;
   return json_build_object('r', 'ok', 'id', v_id, 'aud', public.ultima_aud(v_id));
 end;
 $$;
 
 -- Entrada no estoque. O lote é achado pelo código; lote novo precisa de validade.
 -- Lote que já existe com outra validade é recusado (para não trocar a validade sem perceber).
+-- Produto que não vence: o código e a validade são ignorados e tudo vai para o lote geral (sem data).
+-- p_custo: quanto ela pagou por tudo (se quiser), para saber quanto custa cada procedimento.
 -- Resposta: {r: 'ok'|'sem_acesso'|'dados'|'lote'|'validade_diferente'|'data', id}
-create or replace function public.estoque_entrada(p_produto uuid, p_lote text, p_validade date, p_quantidade numeric, p_data date, p_motivo text)
+drop function if exists public.estoque_entrada(uuid, text, date, numeric, date, text);
+create or replace function public.estoque_entrada(p_produto uuid, p_lote text, p_validade date, p_quantidade numeric, p_data date, p_motivo text,
+  p_custo numeric default null)
 returns json
 language plpgsql
 security definer
@@ -3270,30 +3337,44 @@ begin
   if not found or not p.ativo or not public.posso(p.profissional) then
     return json_build_object('r', 'sem_acesso');
   end if;
-  if v_cod is null then
+  if v_cod is null and p.vence then
     return json_build_object('r', 'lote');
   end if;
-  if p_quantidade is null or p_quantidade <= 0 or p_quantidade > 99999 or v_mot is null then
+  if p_quantidade is null or p_quantidade <= 0 or p_quantidade > 99999 or v_mot is null
+     or (p_custo is not null and (p_custo < 0 or p_custo > 999999)) then
     return json_build_object('r', 'dados');
   end if;
   if p_data is null or p_data > v_hoje or p_data < v_hoje - 3650 then
     return json_build_object('r', 'data');
   end if;
-  select * into l from public.lotes where produto_id = p_produto and lower(codigo) = lower(v_cod) for update;
-  if found then
-    if p_validade is not null and p_validade <> l.validade then
-      return json_build_object('r', 'validade_diferente', 'validade', l.validade);
+  if not p.vence then
+    select * into l from public.lotes where produto_id = p_produto and validade is null order by criado_em limit 1 for update;
+    if not found then
+      insert into public.lotes (produto_id, codigo, validade)
+      values (p_produto, case when exists (select 1 from public.lotes x where x.produto_id = p_produto and lower(x.codigo) = 'geral')
+                              then 'geral-' || substr(md5(random()::text), 1, 6) else 'geral' end, null)
+      returning * into l;
     end if;
   else
-    if p_validade is null then
-      return json_build_object('r', 'lote');
+    select * into l from public.lotes where produto_id = p_produto and lower(codigo) = lower(v_cod) for update;
+    if found then
+      if p_validade is not null and p_validade is distinct from l.validade then
+        return json_build_object('r', 'validade_diferente', 'validade', l.validade);
+      end if;
+      if l.validade is null then
+        return json_build_object('r', 'lote');
+      end if;
+    else
+      if p_validade is null then
+        return json_build_object('r', 'lote');
+      end if;
+      insert into public.lotes (produto_id, codigo, validade) values (p_produto, v_cod, p_validade) returning * into l;
     end if;
-    insert into public.lotes (produto_id, codigo, validade) values (p_produto, v_cod, p_validade) returning * into l;
   end if;
   update public.lotes set quantidade = quantidade + round(p_quantidade, 2) where id = l.id;
-  insert into public.estoque_mov (produto_id, lote_id, tipo, quantidade, data, motivo, conferencia, criado_em)
+  insert into public.estoque_mov (produto_id, lote_id, tipo, quantidade, data, motivo, conferencia, criado_em, custo)
   values (p_produto, l.id, 'entrada', round(p_quantidade, 2), p_data, v_mot,
-          public.conferencia_mov(p_produto, l.id, 'entrada', round(p_quantidade, 2), p_data, v_mot, v_agora), v_agora)
+          public.conferencia_mov(p_produto, l.id, 'entrada', round(p_quantidade, 2), p_data, v_mot, v_agora), v_agora, round(p_custo, 2))
   returning id into v_id;
   return json_build_object('r', 'ok', 'id', v_id, 'lote', l.id, 'aud', public.ultima_aud(v_id));
 end;
@@ -3338,6 +3419,81 @@ begin
           public.conferencia_mov(p_produto, l.id, 'saida', round(p_quantidade, 2), p_data, v_mot, v_agora), v_agora)
   returning id into v_id;
   return json_build_object('r', 'ok', 'id', v_id, 'aud', public.ultima_aud(v_id));
+end;
+$$;
+
+-- Dá baixa de uma quantidade, do lote que vence primeiro (os sem validade por último).
+-- Para uso em atendimento (p_vencido = false) nunca usa lote vencido. Nunca deixa nada negativo:
+-- se não houver o bastante, não baixa nada e devolve null. Devolve os movimentos criados.
+create or replace function public.baixa_auto(p_produto uuid, p_quantidade numeric, p_data date, p_motivo text, p_horario uuid, p_vencido boolean)
+returns uuid[]
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_falta numeric := round(p_quantidade, 2);
+  v_tira numeric;
+  l public.lotes;
+  v_ids uuid[] := '{}';
+  v_id uuid;
+  v_agora timestamptz := now();
+begin
+  perform 1 from public.lotes x where x.produto_id = p_produto for update;
+  if v_falta is null or v_falta <= 0
+     or (select coalesce(sum(x.quantidade), 0) from public.lotes x
+          where x.produto_id = p_produto and x.quantidade > 0 and (p_vencido or x.validade is null or x.validade >= p_data)) < v_falta then
+    return null;
+  end if;
+  for l in select * from public.lotes x
+            where x.produto_id = p_produto and x.quantidade > 0 and (p_vencido or x.validade is null or x.validade >= p_data)
+            order by x.validade nulls last, x.criado_em loop
+    exit when v_falta <= 0;
+    v_tira := least(v_falta, l.quantidade);
+    update public.lotes set quantidade = quantidade - v_tira where id = l.id;
+    insert into public.estoque_mov (produto_id, lote_id, tipo, quantidade, data, motivo, conferencia, criado_em, horario_id)
+    values (p_produto, l.id, 'saida', v_tira, p_data, p_motivo,
+            public.conferencia_mov(p_produto, l.id, 'saida', v_tira, p_data, p_motivo, v_agora), v_agora, p_horario)
+    returning id into v_id;
+    v_ids := v_ids || v_id;
+    v_falta := v_falta - v_tira;
+  end loop;
+  return v_ids;
+end;
+$$;
+
+-- Saída sem escolher o lote (produto que não vence): sai do que vence primeiro.
+-- Uso em atendimento nunca sai de lote vencido. Resposta: {r: 'ok'|'sem_acesso'|'dados'|'sem_saldo'|'data', tem, auds}
+create or replace function public.estoque_saida_auto(p_produto uuid, p_quantidade numeric, p_data date, p_motivo text)
+returns json
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  p public.produtos;
+  v_mot text := public.texto_limpo(p_motivo, 120);
+  v_hoje date := public.agora_sp()::date;
+  v_venc boolean;
+  v_ids uuid[];
+begin
+  select * into p from public.produtos where id = p_produto;
+  if not found or not p.ativo or not public.posso(p.profissional) then
+    return json_build_object('r', 'sem_acesso');
+  end if;
+  if p_quantidade is null or p_quantidade <= 0 or p_quantidade > 99999 or v_mot is null then
+    return json_build_object('r', 'dados');
+  end if;
+  if p_data is null or p_data > v_hoje or p_data < v_hoje - 3650 then
+    return json_build_object('r', 'data');
+  end if;
+  v_venc := v_mot !~* '^uso';
+  v_ids := public.baixa_auto(p_produto, p_quantidade, p_data, v_mot, null, v_venc);
+  if v_ids is null then
+    return json_build_object('r', 'sem_saldo', 'tem',
+      (select coalesce(sum(x.quantidade), 0) from public.lotes x where x.produto_id = p_produto and (v_venc or x.validade is null or x.validade >= p_data)));
+  end if;
+  return json_build_object('r', 'ok', 'auds', (select json_agg(public.ultima_aud(x)) from unnest(v_ids) x));
 end;
 $$;
 
@@ -3417,16 +3573,18 @@ begin
     'hoje', v_hoje,
     'produtos', (select coalesce(json_agg(json_build_object(
         'id', p.id, 'nome', p.nome, 'unidade', p.unidade, 'minimo', p.minimo, 'profissional', p.profissional,
+        'vence', p.vence, 'custo_un', public.custo_un(p.id),
         'total', (select coalesce(sum(l.quantidade), 0) from public.lotes l where l.produto_id = p.id),
         'lotes', (select coalesce(json_agg(json_build_object('id', l.id, 'codigo', l.codigo, 'validade', l.validade, 'quantidade', l.quantidade)
-                                  order by l.validade, l.codigo), '[]'::json)
+                                  order by l.validade nulls last, l.codigo), '[]'::json)
                     from public.lotes l where l.produto_id = p.id
                      and (l.quantidade > 0
                           or (l.criado_em > now() - interval '90 days'
                               and exists (select 1 from public.estoque_mov m where m.lote_id = l.id and m.desfaz is null
                                              and not exists (select 1 from public.estoque_mov u where u.desfaz = m.id))))),
         'movimentos', (select coalesce(json_agg(m order by m.criado_em desc), '[]'::json)
-                         from (select m.id, m.tipo, m.quantidade, m.data, m.motivo, m.criado_em, l.codigo as lote,
+                         from (select m.id, m.tipo, m.quantidade, m.data, m.motivo, m.criado_em,
+                                      case when l.validade is null then null else l.codigo end as lote, m.custo, m.horario_id is not null as atendimento,
                                       m.desfaz is not null as desfazer,
                                       exists (select 1 from public.estoque_mov u where u.desfaz = m.id) as desfeito
                                  from public.estoque_mov m join public.lotes l on l.id = m.lote_id
@@ -3459,39 +3617,41 @@ begin
   end if;
   return (
     with prod as (select * from public.produtos p where p.ativo and (p_prof is null or p.profissional = p_prof)),
-    lot as (select l.*, p.nome, p.unidade from public.lotes l join prod p on p.id = l.produto_id),
+    lot as (select l.*, p.nome, p.unidade, p.vence,
+                   case when l.validade is null and not p.vence then p.nome else p.nome || ' · lote ' || l.codigo end as rotulo
+              from public.lotes l join prod p on p.id = l.produto_id),
     soma as (select m.lote_id, sum(case when m.tipo = 'entrada' then m.quantidade else -m.quantidade end) as calc
                from public.estoque_mov m join lot on lot.id = m.lote_id group by m.lote_id),
     vale as (select m.* from public.estoque_mov m
               where m.desfaz is null and not exists (select 1 from public.estoque_mov u where u.desfaz = m.id)),
     av as (
       -- estoque negativo
-      select 'grave' as nivel, 'negativo' as tipo, lot.nome || ' · lote ' || lot.codigo as item,
+      select 'grave' as nivel, 'negativo' as tipo, lot.rotulo as item,
              'O estoque ficou negativo.' as titulo,
              'O lote está com ' || public.qtd_un(lot.quantidade, lot.unidade) || '.' as detalhe,
              'Conte o que tem de verdade na prateleira e lance uma entrada de correção.' as conferir, lot.validade as data
         from lot where lot.quantidade < 0
       union all
       -- quantidade que não bate com as entradas e saídas
-      select 'grave', 'nao_bate', lot.nome || ' · lote ' || lot.codigo,
+      select 'grave', 'nao_bate', lot.rotulo,
              'A quantidade não bate com as entradas e saídas.',
              'Está registrado ' || public.qtd_txt(lot.quantidade) || ', mas as entradas e saídas somam ' || public.qtd_txt(coalesce(s.calc, 0)) || '.',
              'Conte o lote na prateleira e avise o Kevin: alguma coisa mudou fora do painel.', lot.validade
         from lot left join soma s on s.lote_id = lot.id where lot.quantidade <> coalesce(s.calc, 0)
       union all
       -- lote sem validade (o banco não deixa salvar, mas a conferência é feita mesmo assim)
-      select 'grave', 'sem_validade', lot.nome || ' · lote ' || lot.codigo, 'Lote sem validade.',
+      select 'grave', 'sem_validade', lot.rotulo, 'Lote sem validade.',
              'Esse lote não tem data de validade.', 'Veja a validade na embalagem e corrija o lote.', null
-        from lot where lot.validade is null
+        from lot where lot.validade is null and lot.vence
       union all
       -- vencido com estoque
-      select 'grave', 'vencido', lot.nome || ' · lote ' || lot.codigo, 'Lote vencido ainda no estoque.',
+      select 'grave', 'vencido', lot.rotulo, 'Lote vencido ainda no estoque.',
              'Venceu em ' || to_char(lot.validade, 'DD/MM/YYYY') || ' e ainda tem ' || public.qtd_un(lot.quantidade, lot.unidade) || '.',
              'Separe, não use em atendimento e lance a saída como descarte.', lot.validade
         from lot where lot.validade < v_hoje and lot.quantidade > 0
       union all
       -- perto de vencer (30 dias)
-      select 'atencao', 'vence', lot.nome || ' · lote ' || lot.codigo,
+      select 'atencao', 'vence', lot.rotulo,
              case when lot.validade = v_hoje then 'Vence hoje.' else 'Vence em ' || (lot.validade - v_hoje) || case when lot.validade - v_hoje = 1 then ' dia.' else ' dias.' end end,
              'Validade ' || to_char(lot.validade, 'DD/MM/YYYY') || ', com ' || public.qtd_un(lot.quantidade, lot.unidade) || '.',
              'Use primeiro esse lote. Se não der tempo, separe para descarte.', lot.validade
@@ -3506,16 +3666,17 @@ begin
        where p.minimo > 0 and t.total < p.minimo
       union all
       -- movimento repetido (mesmo produto, lote, tipo, quantidade, data e motivo, lançados com menos de 30 min de diferença)
-      select 'atencao', 'duplicado', lot.nome || ' · lote ' || lot.codigo, 'Parece um lançamento repetido.',
+      select 'atencao', 'duplicado', lot.rotulo, 'Parece um lançamento repetido.',
              (case when a.tipo = 'entrada' then 'Entrada' else 'Saída' end) || ' de ' || public.qtd_txt(a.quantidade) || ' em ' || to_char(a.data, 'DD/MM') || ' (' || a.motivo || ') foi lançada duas vezes.',
              'Se foi engano, lance o contrário (uma ' || case when a.tipo = 'entrada' then 'saída' else 'entrada' end || ' de correção).', a.data
         from vale a join vale b
           on b.lote_id = a.lote_id and b.tipo = a.tipo and b.quantidade = a.quantidade and b.data = a.data and b.motivo = a.motivo
          and b.id <> a.id and b.criado_em > a.criado_em and b.criado_em < a.criado_em + interval '30 minutes'
+         and (a.horario_id is null or b.horario_id is null or a.horario_id = b.horario_id)
         join lot on lot.id = a.lote_id
       union all
       -- movimento mudado depois de salvo (a impressão digital não bate)
-      select 'grave', 'alterado', lot.nome || ' · lote ' || lot.codigo, 'Um lançamento do estoque foi mudado depois de salvo.',
+      select 'grave', 'alterado', lot.rotulo, 'Um lançamento do estoque foi mudado depois de salvo.',
              (case when m.tipo = 'entrada' then 'Entrada' else 'Saída' end) || ' de ' || to_char(m.data, 'DD/MM') || ' não é mais igual ao que foi salvo.',
              'O painel nunca muda um lançamento. Avise o Kevin para ver quem mexeu.', m.data
         from public.estoque_mov m join lot on lot.id = m.lote_id
@@ -3529,14 +3690,14 @@ begin
        where l.produto_id <> m.produto_id
       union all
       -- uso de lote vencido (saída depois da validade que não foi descarte)
-      select 'atencao', 'usou_vencido', lot.nome || ' · lote ' || lot.codigo, 'Saída de um lote vencido.',
+      select 'atencao', 'usou_vencido', lot.rotulo, 'Saída de um lote vencido.',
              'Saída em ' || to_char(m.data, 'DD/MM') || ' (' || m.motivo || '), depois da validade (' || to_char(lot.validade, 'DD/MM/YYYY') || ').',
              'Se foi descarte, tudo certo. Se foi usado em atendimento, confira com cuidado.', m.data
         from vale m join lot on lot.id = m.lote_id
        where m.tipo = 'saida' and m.data > lot.validade and m.motivo !~* '(descart|venc|perda|lixo)'
       union all
       -- lote com código ou validade mudados depois de salvos
-      select 'info', 'lote_mudado', lot.nome || ' · lote ' || lot.codigo, 'O lote foi corrigido depois de salvo.',
+      select 'info', 'lote_mudado', lot.rotulo, 'O lote foi corrigido depois de salvo.',
              'Mudou em ' || to_char(a.em at time zone 'America/Sao_Paulo', 'DD/MM "às" HH24:MI') ||
              case when (a.antes ->> 'validade') is distinct from (a.depois ->> 'validade')
                   then ': validade ' || to_char((a.antes ->> 'validade')::date, 'DD/MM/YYYY') || ' → ' || to_char((a.depois ->> 'validade')::date, 'DD/MM/YYYY') else '' end ||
@@ -3749,8 +3910,14 @@ begin
           perform set_config('app.desfazendo', '', true);
           return json_build_object('r', 'repetido');
         end if;
+        if coalesce((v ->> 'vence')::boolean, true)
+           and exists (select 1 from public.lotes lx where lx.produto_id = a.registro and lx.validade is null and lx.quantidade > 0) then
+          perform set_config('app.desfazendo', '', true);
+          return json_build_object('r', 'nao_da');
+        end if;
         update public.produtos
-           set nome = v ->> 'nome', unidade = v ->> 'unidade', minimo = (v ->> 'minimo')::numeric, ativo = coalesce((v ->> 'ativo')::boolean, true)
+           set nome = v ->> 'nome', unidade = v ->> 'unidade', minimo = (v ->> 'minimo')::numeric, ativo = coalesce((v ->> 'ativo')::boolean, true),
+               vence = coalesce((v ->> 'vence')::boolean, true)
          where id = a.registro;
       end if;
     elsif a.tabela = 'lotes' then
@@ -3836,7 +4003,8 @@ begin
                           where p.id = coalesce((coalesce((d.a).depois, (d.a).antes) ->> 'produto_id')::uuid,
                                                 case when (d.a).tabela = 'produtos' then (d.a).registro end)),
              'lote', case when (d.a).tabela = 'estoque_mov'
-                          then (select l.codigo from public.lotes l where l.id = ((d.a).depois ->> 'lote_id')::uuid) end,
+                          then (select case when l.validade is null then null else l.codigo end
+                                  from public.lotes l where l.id = ((d.a).depois ->> 'lote_id')::uuid) end,
              'cliente', case when (d.a).tabela = 'clientes' then coalesce(
                           (select h.nome from public.horarios h
                             where h.profissional = d.prof and h.nome is not null
@@ -4019,6 +4187,34 @@ create table if not exists public.tarefas (
 create index if not exists tarefas_prof on public.tarefas (profissional, criada_em) where apagada_em is null;
 alter table public.tarefas enable row level security;
 revoke all on public.tarefas from anon, authenticated;
+-- aviso no celular (app ntfy) no dia e hora que ela escolher
+alter table public.tarefas add column if not exists avisar_em timestamptz;
+alter table public.tarefas add column if not exists avisado_em timestamptz;
+create index if not exists tarefas_aviso on public.tarefas (avisar_em)
+  where avisar_em is not null and avisado_em is null and feita_em is null and apagada_em is null;
+
+-- Tira números de telefone de um texto que vai para o celular (o aviso passa pelo ntfy)
+create or replace function public.sem_telefone(p text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select regexp_replace(coalesce(p, ''), '\+?[0-9][0-9 ().-]{7,}[0-9]', '(número)', 'g')
+$$;
+
+-- Os avisos dela no celular estão ligados? (o painel avisa quando não estão)
+create or replace function public.celular_ligado(p_prof text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select public.notificacoes_disponiveis()
+     and coalesce((select g.ntfy_ligado from public.guardiao g where g.id = 1), false)
+     and exists (select 1 from public.profissionais p where p.id = p_prof and p.ntfy_topico is not null)
+$$;
 
 create or replace function public.tarefas_lista()
 returns json
@@ -4035,7 +4231,11 @@ begin
   end if;
   return json_build_object(
     'hoje', (public.agora_sp())::date,
-    'pendentes', coalesce((select json_agg(json_build_object('id', t.id, 'texto', t.texto, 'prioridade', t.prioridade, 'para', t.para, 'criada_em', t.criada_em)
+    'agora', to_char(public.agora_sp(), 'YYYY-MM-DD"T"HH24:MI'),
+    'celular', public.celular_ligado(v_eu),
+    'pendentes', coalesce((select json_agg(json_build_object('id', t.id, 'texto', t.texto, 'prioridade', t.prioridade, 'para', t.para, 'criada_em', t.criada_em,
+                                                             'aviso', to_char(t.avisar_em at time zone 'America/Sao_Paulo', 'YYYY-MM-DD"T"HH24:MI'),
+                                                             'avisado', t.avisado_em is not null)
                                    order by t.prioridade, t.para nulls last, t.criada_em)
                              from public.tarefas t
                             where t.profissional = v_eu and t.apagada_em is null and t.feita_em is null), '[]'::json),
@@ -4046,7 +4246,9 @@ begin
 end;
 $$;
 
-create or replace function public.tarefa_salvar(p_id uuid, p_texto text, p_prioridade integer, p_para date)
+-- p_aviso: dia e hora (de Brasília) para avisar no celular; null = sem aviso. Mudou o aviso, ele vale de novo.
+drop function if exists public.tarefa_salvar(uuid, text, integer, date);
+create or replace function public.tarefa_salvar(p_id uuid, p_texto text, p_prioridade integer, p_para date, p_aviso timestamp default null)
 returns json
 language plpgsql
 volatile
@@ -4057,6 +4259,8 @@ declare
   v_eu text := public.minha_profissional();
   v_txt text := public.texto_limpo(p_texto, 200);
   v_hoje date := (public.agora_sp())::date;
+  v_aviso timestamptz := p_aviso at time zone 'America/Sao_Paulo';
+  t public.tarefas;
   v_id uuid;
 begin
   if v_eu is null then
@@ -4067,20 +4271,29 @@ begin
     return json_build_object('r', 'dados');
   end if;
   if p_id is not null then
-    update public.tarefas set texto = v_txt, prioridade = p_prioridade, para = p_para
-     where id = p_id and profissional = v_eu and apagada_em is null
-    returning id into v_id;
-    if v_id is null then
+    select * into t from public.tarefas where id = p_id and profissional = v_eu and apagada_em is null for update;
+    if not found then
       return json_build_object('r', 'sem_acesso');
     end if;
-    return json_build_object('r', 'ok', 'id', v_id);
+  end if;
+  -- aviso novo (ou mudado) precisa ser daqui para a frente
+  if v_aviso is not null and v_aviso is distinct from t.avisar_em
+     and (p_aviso < public.agora_sp() - interval '1 minute' or p_aviso > public.agora_sp() + interval '731 days') then
+    return json_build_object('r', 'aviso');
+  end if;
+  if p_id is not null then
+    update public.tarefas
+       set texto = v_txt, prioridade = p_prioridade, para = p_para, avisar_em = v_aviso,
+           avisado_em = case when v_aviso is not distinct from avisar_em then avisado_em end
+     where id = p_id;
+    return json_build_object('r', 'ok', 'id', p_id);
   end if;
   -- limite para nada sair do controle (um programa criando tarefas sem parar)
   if (select count(*) from public.tarefas where profissional = v_eu and criada_em > now() - interval '1 day') >= 100
      or (select count(*) from public.tarefas where profissional = v_eu and apagada_em is null and feita_em is null) >= 300 then
     return json_build_object('r', 'limite');
   end if;
-  insert into public.tarefas (profissional, texto, prioridade, para) values (v_eu, v_txt, p_prioridade, p_para) returning id into v_id;
+  insert into public.tarefas (profissional, texto, prioridade, para, avisar_em) values (v_eu, v_txt, p_prioridade, p_para, v_aviso) returning id into v_id;
   return json_build_object('r', 'ok', 'id', v_id);
 end;
 $$;
@@ -4128,6 +4341,195 @@ begin
 end;
 $$;
 
+-- Manda o aviso das tarefas na hora marcada (roda a cada minuto). Tarefa feita, apagada ou
+-- com aviso de mais de 6 horas atrás não avisa. Só o texto da tarefa, sem números de telefone.
+create or replace function public.avisar_tarefas()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  t public.tarefas;
+  n integer := 0;
+begin
+  for t in select * from public.tarefas x
+            where x.avisar_em is not null and x.avisado_em is null and x.feita_em is null and x.apagada_em is null
+              and x.avisar_em <= now() and x.avisar_em > now() - interval '6 hours'
+            order by x.avisar_em limit 50 for update skip locked loop
+    if public.notificar_profissional(t.profissional,
+         case t.prioridade when 1 then 'Tarefa urgente' else 'Lembrete de tarefa' end,
+         public.sem_telefone(t.texto),
+         case t.prioridade when 1 then 5 when 2 then 4 else 3 end, 'alarm_clock') then
+      update public.tarefas set avisado_em = now() where id = t.id;
+      n := n + 1;
+    end if;
+  end loop;
+  return n;
+end;
+$$;
+
+do $$
+begin
+  if to_regprocedure('cron.schedule(text,text,text)') is not null then
+    execute $cmd$select cron.schedule('amanda-avisar-tarefas', '* * * * *', 'select public.avisar_tarefas()')$cmd$;
+    -- o registro de cada execução não cresce para sempre
+    execute $cmd$select cron.schedule('amanda-limpa-registro', '17 7 * * *', 'delete from cron.job_run_details where end_time < now() - interval ''7 days''')$cmd$;
+  end if;
+exception when others then
+  raise notice 'não consegui agendar o aviso das tarefas: %', sqlerrm;
+end $$;
+
+-- O que cada procedimento usa do estoque: dá baixa sozinho ao finalizar o atendimento e mostra quanto sobra
+create table if not exists public.kits (
+  servico text not null references public.servicos (id) on delete cascade,
+  produto_id uuid not null references public.produtos (id) on delete cascade,
+  quantidade numeric(10,2) not null check (quantidade > 0 and quantidade <= 9999),
+  primary key (servico, produto_id)
+);
+alter table public.kits enable row level security;
+revoke all on public.kits from anon, authenticated;
+
+-- Procedimentos com o material de cada um, o custo de 1 unidade (do que ela pagou) e quanto tem no estoque
+create or replace function public.kits_lista(p_prof text default null)
+returns json
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_eu text := public.minha_profissional();
+  v_socia boolean := public.sou_admin();
+begin
+  if not v_socia and v_eu is null then
+    return null;
+  end if;
+  if not v_socia then
+    p_prof := v_eu;
+  end if;
+  return (select coalesce(json_agg(json_build_object(
+      'servico', s.id, 'nome', s.nome, 'profissional', s.profissional, 'preco', s.preco, 'duracao', s.duracao, 'ativo', s.ativo,
+      'itens', coalesce((select json_agg(json_build_object('produto', p.id, 'nome', p.nome, 'unidade', p.unidade, 'quantidade', k.quantidade,
+                                                           'custo_un', public.custo_un(p.id),
+                                                           'tem', (select coalesce(sum(l.quantidade), 0) from public.lotes l
+                                                                   where l.produto_id = p.id and (l.validade is null or l.validade >= (public.agora_sp())::date)))
+                                  order by lower(p.nome))
+                           from public.kits k join public.produtos p on p.id = k.produto_id and p.ativo
+                          where k.servico = s.id), '[]'::json))
+      order by s.ordem, s.nome), '[]'::json)
+    from public.servicos s
+   where (p_prof is null or s.profissional = p_prof) and public.posso(s.profissional));
+end;
+$$;
+
+-- Salva o material de um procedimento: p_itens = [{"produto": uuid, "quantidade": 2}] (troca a lista inteira)
+-- Resposta: {r: 'ok'|'sem_acesso'|'dados'}
+create or replace function public.kit_salvar(p_servico text, p_itens jsonb)
+returns json
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  s public.servicos;
+  v_n integer;
+  v_ok integer;
+begin
+  select * into s from public.servicos where id = p_servico;
+  if not found or not public.posso(s.profissional) then
+    return json_build_object('r', 'sem_acesso');
+  end if;
+  if p_itens is null or jsonb_typeof(p_itens) <> 'array' or jsonb_array_length(p_itens) > 20 then
+    return json_build_object('r', 'dados');
+  end if;
+  begin
+    select count(*), count(distinct k.produto) filter (where k.qtd > 0 and k.qtd <= 9999
+             and exists (select 1 from public.produtos p where p.id = k.produto and p.ativo and p.profissional = s.profissional))
+      into v_n, v_ok
+      from (select (e ->> 'produto')::uuid as produto, round((e ->> 'quantidade')::numeric, 2) as qtd
+              from jsonb_array_elements(p_itens) e) k;
+  exception when others then
+    return json_build_object('r', 'dados');
+  end;
+  if v_n <> v_ok then
+    return json_build_object('r', 'dados');
+  end if;
+  delete from public.kits where servico = p_servico;
+  insert into public.kits (servico, produto_id, quantidade)
+  select p_servico, (e ->> 'produto')::uuid, round((e ->> 'quantidade')::numeric, 2) from jsonb_array_elements(p_itens) e;
+  return json_build_object('r', 'ok');
+end;
+$$;
+
+-- Finaliza um atendimento de uma vez: a entrada no caixa e a baixa do material de sempre.
+-- Tudo junto ou nada. O que não tiver no estoque (ou só tiver vencido) não é baixado, para o estoque
+-- nunca ficar negativo, e volta na resposta para ela conferir.
+-- Resposta: {r, id, aud, auds, baixas: [{nome, quantidade, unidade}], faltou: [{nome, quantidade, unidade, tem}], material, sem_custo}
+create or replace function public.finalizar_atendimento(p_horario uuid, p_valor numeric, p_forma text default null, p_obs text default null,
+  p_baixa boolean default true)
+returns json
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  h public.horarios;
+  s public.servicos;
+  j json;
+  k record;
+  v_ids uuid[];
+  v_auds bigint[];
+  v_baixas jsonb := '[]'::jsonb;
+  v_faltou jsonb := '[]'::jsonb;
+  v_material numeric := 0;
+  v_sem_custo boolean := false;
+  v_mot text;
+  v_cu numeric;
+begin
+  select * into h from public.horarios where id = p_horario;
+  if not found or not public.posso(h.profissional) then
+    return json_build_object('r', 'sem_acesso');
+  end if;
+  j := public.caixa_lancar('entrada', h.data,
+         coalesce(nullif(btrim(h.servico), ''), 'Atendimento') || ' · ' || coalesce(nullif(btrim(h.nome), ''), 'Cliente'),
+         p_valor, 'Atendimento', p_forma, p_horario, null, p_obs);
+  if j ->> 'r' <> 'ok' then
+    return j;
+  end if;
+  v_auds := array[(j ->> 'aud')::bigint];
+  if coalesce(p_baixa, true) then
+    select * into s from public.servicos x
+     where x.profissional = h.profissional and lower(x.nome) = lower(btrim(coalesce(h.servico, ''))) limit 1;
+    if found then
+      v_mot := left('Uso em atendimento (' || s.nome || ')', 120);
+      for k in select p.id, p.nome, p.unidade, kt.quantidade
+                 from public.kits kt join public.produtos p on p.id = kt.produto_id and p.ativo
+                where kt.servico = s.id order by lower(p.nome) loop
+        v_ids := public.baixa_auto(k.id, k.quantidade, h.data, v_mot, p_horario, false);
+        if v_ids is null then
+          v_faltou := v_faltou || jsonb_build_object('nome', k.nome, 'quantidade', k.quantidade, 'unidade', k.unidade,
+            'tem', (select coalesce(sum(l.quantidade), 0) from public.lotes l
+                     where l.produto_id = k.id and (l.validade is null or l.validade >= h.data)));
+        else
+          v_baixas := v_baixas || jsonb_build_object('nome', k.nome, 'quantidade', k.quantidade, 'unidade', k.unidade);
+          v_auds := v_auds || (select array_agg(public.ultima_aud(x)) from unnest(v_ids) x);
+          v_cu := public.custo_un(k.id);
+          if v_cu is null then
+            v_sem_custo := true;
+          else
+            v_material := v_material + k.quantidade * v_cu;
+          end if;
+        end if;
+      end loop;
+    end if;
+  end if;
+  return json_build_object('r', 'ok', 'id', j ->> 'id', 'aud', (j ->> 'aud')::bigint, 'auds', to_json(v_auds),
+                           'baixas', v_baixas, 'faltou', v_faltou,
+                           'material', case when jsonb_array_length(v_baixas) > 0 then round(v_material, 2) end, 'sem_custo', v_sem_custo);
+end;
+$$;
+
 revoke all on function public.audita() from public, anon, authenticated;
 revoke all on function public.texto_limpo(text, integer) from public, anon, authenticated;
 revoke all on function public.qtd_txt(numeric) from public, anon, authenticated;
@@ -4139,8 +4541,12 @@ revoke all on function public.caixa_editar(uuid, date, text, numeric, text, text
 revoke all on function public.caixa_apagar(uuid) from public, anon, authenticated;
 revoke all on function public.caixa_resumo(date, text) from public, anon, authenticated;
 revoke all on function public.historico_de(uuid) from public, anon, authenticated;
-revoke all on function public.produto_salvar(uuid, text, text, numeric, text) from public, anon, authenticated;
-revoke all on function public.estoque_entrada(uuid, text, date, numeric, date, text) from public, anon, authenticated;
+revoke all on function public.produto_salvar(uuid, text, text, numeric, text, boolean) from public, anon, authenticated;
+revoke all on function public.estoque_entrada(uuid, text, date, numeric, date, text, numeric) from public, anon, authenticated;
+revoke all on function public.estoque_saida_auto(uuid, numeric, date, text) from public, anon, authenticated;
+revoke all on function public.baixa_auto(uuid, numeric, date, text, uuid, boolean) from public, anon, authenticated;
+revoke all on function public.custo_un(uuid) from public, anon, authenticated;
+revoke all on function public.lote_valida() from public, anon, authenticated;
 revoke all on function public.estoque_saida(uuid, uuid, numeric, date, text) from public, anon, authenticated;
 revoke all on function public.lote_editar(uuid, text, date) from public, anon, authenticated;
 revoke all on function public.produto_arquivar(uuid) from public, anon, authenticated;
@@ -4151,7 +4557,13 @@ revoke all on function public.desfazer(bigint) from public, anon, authenticated;
 revoke all on function public.alteracoes(text) from public, anon, authenticated;
 revoke all on function public.videos_ideias() from public, anon, authenticated;
 revoke all on function public.tarefas_lista() from public, anon, authenticated;
-revoke all on function public.tarefa_salvar(uuid, text, integer, date) from public, anon, authenticated;
+revoke all on function public.tarefa_salvar(uuid, text, integer, date, timestamp) from public, anon, authenticated;
+revoke all on function public.sem_telefone(text) from public, anon, authenticated;
+revoke all on function public.celular_ligado(text) from public, anon, authenticated;
+revoke all on function public.avisar_tarefas() from public, anon, authenticated;
+revoke all on function public.kits_lista(text) from public, anon, authenticated;
+revoke all on function public.kit_salvar(text, jsonb) from public, anon, authenticated;
+revoke all on function public.finalizar_atendimento(uuid, numeric, text, text, boolean) from public, anon, authenticated;
 revoke all on function public.tarefa_feita(uuid, boolean) from public, anon, authenticated;
 revoke all on function public.tarefa_apagar(uuid, boolean) from public, anon, authenticated;
 grant execute on function public.caixa_lancar(text, date, text, numeric, text, text, uuid, text, text) to authenticated;
@@ -4159,8 +4571,9 @@ grant execute on function public.caixa_editar(uuid, date, text, numeric, text, t
 grant execute on function public.caixa_apagar(uuid) to authenticated;
 grant execute on function public.caixa_resumo(date, text) to authenticated;
 grant execute on function public.historico_de(uuid) to authenticated;
-grant execute on function public.produto_salvar(uuid, text, text, numeric, text) to authenticated;
-grant execute on function public.estoque_entrada(uuid, text, date, numeric, date, text) to authenticated;
+grant execute on function public.produto_salvar(uuid, text, text, numeric, text, boolean) to authenticated;
+grant execute on function public.estoque_entrada(uuid, text, date, numeric, date, text, numeric) to authenticated;
+grant execute on function public.estoque_saida_auto(uuid, numeric, date, text) to authenticated;
 grant execute on function public.estoque_saida(uuid, uuid, numeric, date, text) to authenticated;
 grant execute on function public.lote_editar(uuid, text, date) to authenticated;
 grant execute on function public.produto_arquivar(uuid) to authenticated;
@@ -4171,6 +4584,9 @@ grant execute on function public.desfazer(bigint) to authenticated;
 grant execute on function public.alteracoes(text) to authenticated;
 grant execute on function public.videos_ideias() to authenticated;
 grant execute on function public.tarefas_lista() to authenticated;
-grant execute on function public.tarefa_salvar(uuid, text, integer, date) to authenticated;
+grant execute on function public.tarefa_salvar(uuid, text, integer, date, timestamp) to authenticated;
+grant execute on function public.kits_lista(text) to authenticated;
+grant execute on function public.kit_salvar(text, jsonb) to authenticated;
+grant execute on function public.finalizar_atendimento(uuid, numeric, text, text, boolean) to authenticated;
 grant execute on function public.tarefa_feita(uuid, boolean) to authenticated;
 grant execute on function public.tarefa_apagar(uuid, boolean) to authenticated;

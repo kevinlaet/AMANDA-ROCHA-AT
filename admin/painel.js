@@ -13,7 +13,7 @@
   // faturamento detalhado: filtro escolhido e os atendimentos já trazidos do banco (de carregadoDe até hoje)
   var fat={modo:'mes',ancora:null,de:null,ate:null,serv:'',prof:'',linhas:null,carregadoDe:null,desde:null,seq:0,mais:40,volta:'inicio',erro:'',carregando:false,diaAuto:false,fp:null};
   // caixa, estoque, supervisão, ficha da cliente e ideias de vídeo
-  var cx={dados:null,mes:null,erro:'',seq:0,carregando:false,todosPend:false},est={dados:null,erro:'',seq:0},sup={lista:null,erro:'',em:0,seq:0,volta:'mais'},cxForm=null,estForm=null,ftela=null,vtela=null,vids,vidMais=false;
+  var cx={dados:null,mes:null,erro:'',seq:0,carregando:false,todosPend:false},est={dados:null,erro:'',seq:0},kits={dados:null,erro:'',seq:0,em:0},kitForm=null,sup={lista:null,erro:'',em:0,seq:0,volta:'mais'},cxForm=null,estForm=null,ftela=null,vtela=null,vids,vidMais=false;
   function zerarFat(){fat.linhas=null;fat.carregadoDe=null;fat.desde=null;fat.seq++;fat.carregando=false;fat.erro=''}
   // Várias profissionais: o mesmo painel serve a Amanda (site dela) e o Studio La Rocha (window.PAINEL, em marca.js)
   var P=window.PAINEL||{};
@@ -202,6 +202,7 @@
     if(n==='mensagem')desenharMsgTela();
     if(n==='caixa'){desenharCaixa();if(sess)carregarCaixa()}
     if(n==='estoque'){desenharEstoque();if(sess){carregarEstoque();carregarSup()}}
+    if(n==='servicos'&&sess&&eu){carregarKits();if(!est.dados)carregarEstoque()}
     if(n==='supervisao'){desenharSup();if(sess)carregarSup()}
     if(n==='perfil'){desenharPerfil();if(sess)carregarClientes()}
     if(n==='ficha')desenharFicha();
@@ -515,7 +516,7 @@
     }
     else{
       if(r.status==='pedido'){var z=zapUrl(r,'falar');h+='<button class="btn ok" data-a="confirmar" data-id="'+esc(r.id)+'" type="button"'+dis+'>Confirmar</button>'+(z?'<a class="btn zap-leve" target="_blank" rel="noopener" href="'+esc(z)+'">Chamar no WhatsApp</a>':'')}
-      if(r.status==='confirmado'&&passou(r)&&!r.faltou&&cx.erro!=='banco'){var nc=noCaixa(r);h+=nc?'<div class="d cx-no">✓ Já está no caixa</div>':'<button class="btn main" data-a="caixa-lancar" type="button">Lançar no caixa'+(r.valor!=null&&!ocultar?' ('+rs(r.valor)+')':'')+'</button>'}
+      if(r.status==='confirmado'&&passou(r)&&!r.faltou&&cx.erro!=='banco'){var nc=noCaixa(r);h+=nc?'<div class="d cx-no">✓ Já está no caixa</div>':'<button class="btn main" data-a="caixa-lancar" type="button">Finalizar atendimento'+(r.valor!=null&&!ocultar?' ('+rs(r.valor)+')':'')+'</button>'}
       if(r.status==='confirmado'&&passou(r)&&('faltou' in r))h+=r.faltou?'<button class="btn ghost" data-a="veio" type="button"'+dis+'>Ela veio, sim (desfazer)</button>':'<button class="btn ghost" data-a="perg-faltou" type="button">Não veio…</button>';
       if(r.status==='confirmado'&&!passou(r)){var zl=zapUrl(r,'lembrar'),zc=zapUrl(r,'confirmar');h+=(zl?'<a class="btn zap" target="_blank" rel="noopener"'+(bancoVelho?'':' data-lembrete="'+esc(r.id)+'"')+' href="'+esc(zl)+'">Mandar lembrete</a><a class="btn zap-leve" target="_blank" rel="noopener" href="'+esc(zc)+'">Mandar confirmação</a>':'')}
       if(r.status!=='livre'&&retornos){var rt=retornoDe(r.id);h+=rt?'<div class="ret-info">'+IC_SINO+'<div><b>Lembrete '+(rt.data<hojeSP()?'atrasado, era ':'')+dia(rt.data)+'</b>'+(rt.obs?'<span>'+esc(rt.obs)+'</span>':'')+'</div><span class="st'+(rt.status==='agendou'?'':rt.status==='sem_resposta'?' bad':' warn')+'">'+esc(ROT_RET[rt.status])+'</span></div><button class="btn ghost" data-a="perg-retorno" type="button">Mudar lembrete</button>':'<button class="btn ret-bt" data-a="perg-retorno" type="button">'+IC_SINO+'Lembrar desta cliente</button>'}
@@ -801,7 +802,7 @@
     if(!r)return;
     if(a==='perg-retorno'){abrirRetHorario(r);return}
     if(a==='caixa-lancar'){var pc=((cx.dados&&cx.dados.pendentes)||[]).filter(function(x){return x.id===r.id})[0];fecharSheet();
-      formCaixa({tipo:'entrada',horario:r.id,data:r.data,descricao:servRot(r)+' · '+(r.nome||'Cliente'),valor:pc?pc.valor:r.valor,categoria:'Atendimento'});return}
+      formCaixa({tipo:'entrada',horario:r.id,r:r,data:r.data,descricao:servRot(r)+' · '+(r.nome||'Cliente'),valor:pc?pc.valor:r.valor,categoria:'Atendimento'});return}
     if(a.indexOf('perg-')===0){aberto=r.id;pergunta=a.slice(5);destino=null;desenharSheet();return}
     executar(a,r);
   });
@@ -1093,7 +1094,7 @@
       var pr=precoTexto(x),ben=(x.beneficios||[]).filter(Boolean);
       return '<div class="card serv"><div><b>'+esc(x.nome)+'</b>'+(pr?'<span class="pr">'+pr+'</span>':'')+'<span>'+esc(x.detalhe||'')+'</span>'+
         (ben.length?'<span class="bens-l">'+ben.map(function(t){return '✓ '+esc(t)}).join('<br>')+'</span>':'')+
-        (tags?'<div class="tags">'+tags+'</div>':'')+'</div><button class="btn ghost" data-acao="serv-editar" data-serv="'+esc(x.id)+'" type="button">Editar</button></div>'}).join(''):
+        (tags?'<div class="tags">'+tags+'</div>':'')+'</div><button class="btn ghost" data-acao="serv-editar" data-serv="'+esc(x.id)+'" type="button">Editar</button>'+kitLinha(x)+'</div>'}).join(''):
       '<p class="vazio">Nenhum serviço. Adicione o primeiro.</p>';
   }
   function nomeRecurso(id){var x=(recursos||[]).filter(function(r){return r.id===id})[0];return x?x.nome:id}
@@ -1946,7 +1947,8 @@
   function sinal(v){v=+v||0;return '<span class="nw">'+(v<0?'− ':'')+(ocultar?'R$ •••':rs(Math.abs(v)))+'</span>'}
   function lerQtd(t){t=String(t||'').trim().replace(',','.');if(!t)return null;return /^\d{1,5}(\.\d{1,2})?$/.test(t)?+t:NaN}
   function qtd(v){v=Math.round((+v||0)*100)/100;return v.toLocaleString('pt-BR',{maximumFractionDigits:2})}
-  function unP(u,v){u=u||'unidade';if(u==='un')u='unidade';if(+v===1||/^(ml|g|kg|l|mg|cm|m)$/i.test(u))return u;if(u==='par')return 'pares';if(/[aeiouáéó]$/i.test(u))return u+'s';if(/[rz]$/i.test(u))return u+'es';return u}
+  // plural só a partir de 2 (1 frasco, 1,5 frasco, 2 frascos; 0 frascos)
+  function unP(u,v){u=u||'unidade';if(u==='un')u='unidade';var n=Math.abs(+v);if((n>0&&n<2)||/^(ml|g|kg|l|mg|cm|m)$/i.test(u))return u;if(u==='par')return 'pares';if(/[aeiouáéó]$/i.test(u))return u+'s';if(/[rz]$/i.test(u))return u+'es';return u}
   function quemFoi(e){e=String(e||'').toLowerCase();if(!e||e==='sistema')return '';if(e===String(emailSessao()||'').toLowerCase())return 'por você';
     var p=(profs||[]).filter(function(q){return String(q.email||'').toLowerCase()===e})[0];return p?'por '+primeiro(p.nome):'por outra conta'}
   function quandoFoi(iso){var p={};try{new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
@@ -1963,6 +1965,7 @@
     if(A.nome!==undefined&&A.nome!==D.nome)m.push(['Nome',A.nome,D.nome]);
     if(A.unidade!==undefined&&A.unidade!==D.unidade)m.push(['Unidade',A.unidade,D.unidade]);
     if(A.minimo!==undefined&&+A.minimo!==+D.minimo)m.push(['Mínimo',qtd(A.minimo),qtd(D.minimo)]);
+    if(A.vence!==undefined&&A.vence!==D.vence)m.push(['Tem validade',A.vence?'Sim':'Não',D.vence?'Sim':'Não']);
     if(A.obs!==undefined&&(A.obs||'')!==(D.obs||''))m.push(['Observação',A.obs||'—',D.obs||'—']);
     return m}
   function listaMud(m){return '<ul class="mudou">'+m.map(function(x){return '<li><span>'+esc(x[0])+': <s>'+esc(x[1])+'</s> → <b>'+esc(x[2])+'</b></span></li>'}).join('')+'</ul>'}
@@ -1996,9 +1999,9 @@
       '<p class="num-x">'+(d.primeiro?'Tudo o que entrou menos tudo o que saiu, desde '+dataBR(d.primeiro)+'.':'Lance o que entrou e o que saiu: o saldo aparece aqui.')+'</p></div>';
     h+='<div class="cx-bts"><button class="btn main" type="button" data-cx-novo="entrada">'+IC_MAIS+'Entrada</button><button class="btn ghost" type="button" data-cx-novo="saida">'+IC_MENOS+'Saída</button></div>';
     var pend=d.pendentes||[],np=cx.todosPend?pend.length:6;
-    if(pend.length)h+='<h2>Atendimentos para lançar <span class="badge">'+pend.length+'</span></h2><div class="card"><p class="dica" style="margin:0 0 2px">Já aconteceram e ainda não entraram no caixa. Toque em Lançar e escolha como ela pagou.</p><ul class="cx-pend">'+
+    if(pend.length)h+='<h2>Atendimentos para finalizar <span class="badge">'+pend.length+'</span></h2><div class="card"><p class="dica" style="margin:0 0 2px">Já aconteceram e ainda não entraram no caixa. Toque em Finalizar e escolha como ela pagou.</p><ul class="cx-pend">'+
       pend.slice(0,np).map(function(p){return '<li><div><b>'+esc(p.nome||'Cliente')+'</b><span>'+esc(cap(semana(p.data)).slice(0,3))+', '+curta(p.data)+' · '+hh(String(p.hora).slice(0,5))+' · '+esc(servRot(p))+
-        (todas()&&p.profissional?' · com '+esc(primeiro(nomeProf(p.profissional))):'')+'</span></div><button class="btn ok" type="button" data-cx-pend="'+esc(p.id)+'">Lançar'+(p.valor!=null&&!ocultar?' <span class="nw">'+rs(p.valor)+'</span>':'')+'</button></li>'}).join('')+'</ul>'+
+        (todas()&&p.profissional?' · com '+esc(primeiro(nomeProf(p.profissional))):'')+'</span></div><button class="btn ok" type="button" data-cx-pend="'+esc(p.id)+'">Finalizar'+(p.valor!=null&&!ocultar?' <span class="nw">'+rs(p.valor)+'</span>':'')+'</button></li>'}).join('')+'</ul>'+
       (pend.length>np?'<button class="btn ghost" type="button" data-cx-todos style="width:100%;margin-top:8px">Ver todos ('+pend.length+')</button>':'')+'</div>';
     h+='<h2>Entradas e saídas</h2><div class="fat-nav"><button class="fat-seta" type="button" data-cx-mes="-1" aria-label="Mês anterior">'+IC_SETA_E+'</button><div class="fat-rot"><b>'+esc(nomeMes)+'</b><small>'+(atual?'este mês':'&nbsp;')+'</small></div>'+
       '<button class="fat-seta" type="button" data-cx-mes="1" aria-label="Mês seguinte"'+(atual?' disabled':'')+'>'+IC_SETA_D+'</button></div>';
@@ -2017,22 +2020,24 @@
     if((d.lancamentos||[]).some(function(x){return x.horario_id===r.id}))return true;return r.data>=somaDias(hojeSP(),-60)?true:null}
   function formCaixa(o){
     cxForm=o;o.etapa='form';
-    var ent=o.tipo==='entrada',doAt=!!o.horario,cats=ent?CAT_ENT:CAT_SAI;
-    var h='<div><span class="estado '+(ent?'confirmado':'pedido')+'">'+(ent?'Entrada':'Saída')+'</span><div class="t" id="envT">'+(o.id?'Mudar lançamento':doAt?'Lançar no caixa':ent?'Nova entrada':'Nova saída')+'</div>'+
-      (doAt?'<div class="d">'+esc(o.descricao)+'</div>':'')+'</div>';
+    var ent=o.tipo==='entrada',doAt=!!o.horario&&!o.id,cats=ent?CAT_ENT:CAT_SAI;
+    if(doAt&&o.r){o.kit=kitDoHorario(o.r);if(o.baixa===undefined)o.baixa=true}
+    var h='<div><span class="estado '+(doAt?'confirmado':ent?'confirmado':'pedido')+'">'+(doAt?'Atendimento':ent?'Entrada':'Saída')+'</span><div class="t" id="envT">'+(o.id?'Mudar lançamento':doAt?'Finalizar atendimento':ent?'Nova entrada':'Nova saída')+'</div>'+
+      (doAt?'<div class="d">'+esc(o.descricao)+' · '+esc(dia(o.data))+'</div>':'')+'</div>';
     if(!doAt)h+='<label for="cxDesc">'+(ent?'O que entrou':'Com o que você gastou')+'</label><input type="text" id="cxDesc" maxlength="120" autocomplete="off" placeholder="'+(ent?'Ex.: venda de um protetor solar':'Ex.: algodão e luvas')+'" value="'+esc(o.descricao||'')+'">';
     h+='<label for="cxValor">Valor</label><input type="text" id="cxValor" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="Ex.: 48,50" value="'+(o.valor!=null?esc(fmtPreco(o.valor)):'')+'">';
-    h+='<label for="cxData">Data</label><input type="date" id="cxData" max="'+hojeSP()+'" value="'+esc(o.data||hojeSP())+'">';
+    if(!doAt)h+='<label for="cxData">Data</label><input type="date" id="cxData" max="'+hojeSP()+'" value="'+esc(o.data||hojeSP())+'">';
     if(!doAt)h+='<span class="label">Categoria</span><div class="chips" role="group" aria-label="Categoria">'+cats.concat(o.categoria&&cats.indexOf(o.categoria)<0?[o.categoria]:[]).map(function(c){return '<button class="chip" type="button" data-cx-cat="'+esc(c)+'" aria-pressed="'+(o.categoria===c)+'">'+esc(c)+'</button>'}).join('')+'</div>';
     h+='<span class="label">'+(ent?(doAt||o.categoria==='Atendimento'?'Como ela pagou?':'Como recebeu?'):'Como você pagou?')+'</span><div class="chips" role="group" aria-label="Forma de pagamento">'+['pix','dinheiro','debito','credito'].map(function(f){return '<button class="chip" type="button" data-cx-forma="'+f+'" aria-pressed="'+(o.forma===f)+'">'+FORMAS[f]+'</button>'}).join('')+'</div>';
+    if(doAt&&o.r)h+=fzMaterial(o);
     h+='<label for="cxObs">Observação <small class="opc">(se quiser)</small></label><textarea id="cxObs" maxlength="300" rows="2" placeholder="'+(ent?'Ex.: pagou metade no Pix e metade em dinheiro':'Ex.: comprei na loja do centro, nota guardada')+'">'+esc(o.obs||'')+'</textarea>';
     if(todas()&&!o.id&&!doAt){var ps=(profs||[]).filter(function(q){return q.ativo!==false});
       if(ps.length>1)h+='<label for="cxProf">De quem é</label><select id="cxProf">'+ps.map(function(q){return '<option value="'+esc(q.id)+'"'+(q.id===minhaProf()?' selected':'')+'>'+esc(q.nome)+'</option>'}).join('')+'</select>'}
-    h+='<p class="erro-c" id="cxErro" role="alert" hidden></p><button class="btn main" type="button" data-acao="cx-salvar">'+(o.id?'Continuar':'Salvar no caixa')+'</button><button class="btn ghost" type="button" data-acao="'+(o.id?'cx-voltar-item':'fecharEnvio')+'">'+(o.id?'Voltar':'Cancelar')+'</button>';
-    abrirEnvio(h);
+    h+='<p class="erro-c" id="cxErro" role="alert" hidden></p><button class="btn main" type="button" data-acao="cx-salvar">'+(o.id?'Continuar':doAt?'Finalizar atendimento':'Salvar no caixa')+'</button><button class="btn ghost" type="button" data-acao="'+(o.id?'cx-voltar-item':'fecharEnvio')+'">'+(o.id?'Voltar':'Cancelar')+'</button>';
+    abrirEnvio(h);fzConta();
     var f=$(doAt?'cxValor':'cxDesc');if(f&&!f.value)f.focus();
   }
-  function cxLer(){var o=cxForm,v=lerPreco($('cxValor').value),d=$('cxData').value,ds=$('cxDesc')?$('cxDesc').value.trim():o.descricao;
+  function cxLer(){var o=cxForm,v=lerPreco($('cxValor').value),d=$('cxData')?$('cxData').value:o.data,ds=$('cxDesc')?$('cxDesc').value.trim():o.descricao;
     if(!ds){erroEm('cxErro','Escreva '+(o.tipo==='entrada'?'o que entrou.':'com o que você gastou.'));return null}
     if(v==null||isNaN(v)||v<=0){erroEm('cxErro','Escreva o valor só com números. Exemplo: 48,50');return null}
     if(!d||d>hojeSP()){erroEm('cxErro','Escolha uma data até hoje.');return null}
@@ -2054,6 +2059,7 @@
         '<p class="nota">O antes e o depois ficam guardados no histórico deste lançamento.</p><p class="erro-c" id="cxErro" role="alert" hidden></p>'+
         '<button class="btn main" type="button" data-acao="cx-salvar">Sim, salvar a mudança</button><button class="btn ghost" type="button" data-acao="cx-voltar-form">Voltar</button>');
       return}
+    if(o.horario&&o.r){finalizar(b,o,x);return}
     b.disabled=true;
     api('POST','rpc/caixa_lancar',{p_tipo:o.tipo,p_data:x.data,p_descricao:x.descricao,p_valor:x.valor,p_categoria:x.categoria,p_forma:x.forma,p_horario:o.horario||null,p_prof:o.horario?null:(x.prof||minhaProf()),p_obs:x.obs}).then(function(j){
       if(!j||j.r!=='ok'){erroEm('cxErro',CX_MSG[j&&j.r]||'Não deu certo. Tente de novo.');if(j&&j.r==='duplicado')carregarCaixa();return}
@@ -2076,6 +2082,94 @@
     api('POST','rpc/caixa_apagar',{p_id:x.id}).then(function(j){if(!j||j.r!=='ok'){erroEm('cxErro',CX_MSG[j&&j.r]||'Não deu certo. Tente de novo.');return}
       fecharEnvio();toastDesf('Lançamento apagado. Ele continua guardado no histórico.',j.aud);carregarCaixa();sup.em=0},function(e){if(e!=='sessao')erroEm('cxErro',falhaTxt(e,'O caixa'))}).then(function(){b.disabled=false})}
 
+  // ---------- material de cada atendimento (kits) e "Finalizar atendimento" ----------
+  function carregarKits(){if(!sess||!eu)return Promise.resolve();var minha=++kits.seq;
+    return api('POST','rpc/kits_lista',comProf({})).then(function(j){if(minha!==kits.seq)return;kits.dados=j||null;kits.erro=j?'':'acesso';kits.em=Date.now();if(abaAtual==='servicos')desenharServicos()},
+      function(e){if(minha!==kits.seq||e==='sessao')return;kits.erro=e==='ausente'?'banco':'erro';kits.em=Date.now()})}
+  function kitDe(sid){return ((kits.dados)||[]).filter(function(k){return k.servico===sid})[0]||null}
+  function kitDoHorario(r){var n=String(r.servico||'').trim().toLowerCase();return ((kits.dados)||[]).filter(function(k){return k.profissional===r.profissional&&String(k.nome).trim().toLowerCase()===n})[0]||null}
+  // quanto custa o material e quanto sobra do preço (null = não dá para saber ainda)
+  function contaKit(itens,preco,dur){var m=0,falta=[];itens.forEach(function(i){if(i.custo_un==null)falta.push(i.nome);else m+=(+i.quantidade)*(+i.custo_un)});
+    m=Math.round(m*100)/100;var sb=preco!=null?Math.round((+preco-m)*100)/100:null;
+    return {material:m,falta:falta,sobra:sb,hora:sb!=null&&+dur>0?Math.round(sb/(+dur/60)):null}}
+  function itensTxt(itens){return itens.map(function(i){return qtd(i.quantidade)+' '+unP(i.unidade,+i.quantidade)+' de '+String(i.nome).toLowerCase()}).join(' · ')}
+  function kitLinha(x){if(!kits.dados)return '';var k=kitDe(x.id),it=k?k.itens:[];
+    if(!it.length)return '<button class="kit-r vazio" type="button" data-kit="'+esc(x.id)+'">'+IC_MAIS+'Dizer o material que usa</button>';
+    var c=contaKit(it,x.preco,x.duracao);
+    var nm=it.map(function(i){return i.nome}),nomes=nm.length>1?nm.slice(0,-1).join(', ')+' e '+nm[nm.length-1]:nm[0];
+    return '<button class="kit-r" type="button" data-kit="'+esc(x.id)+'"><span class="kit-rt">Material de cada atendimento</span><span class="kit-n">'+esc(nomes)+'</span>'+
+      (c.falta.length===it.length?'<small>Anote quanto pagou nas entradas do estoque para ver o custo.</small>':
+        '<small>Material '+(c.falta.length?'(sem contar '+esc(c.falta.join(', ').toLowerCase())+') ':'')+dinheiro(c.material)+(c.sobra!=null?' · sobra <b>'+dinheiro(c.sobra)+'</b>'+(c.hora!=null?' · ≈ '+dinheiro(c.hora)+' por hora':''):'')+'</small>')+'</button>'}
+  function abrirKit(sid){var x=servPorId(sid),k=kitDe(sid);if(!x)return;
+    if(!est.dados){carregarEstoque().then(function(){if(est.dados)abrirKit(sid)});toast('Abrindo o estoque…');return}
+    var dono=x.profissional||'amanda',ps=(est.dados.produtos||[]).filter(function(p){return (p.profissional||'amanda')===dono}),q={};
+    (k?k.itens:[]).forEach(function(i){q[i.produto]=i.quantidade});
+    kitForm={s:x,ps:ps};
+    var h='<div><span class="estado livre">Material</span><div class="t" id="envT">'+esc(x.nome)+'</div><div class="d">Quanto você usa em cada atendimento. Sai do estoque quando você finaliza o atendimento.</div></div>';
+    if(!ps.length)h+='<div class="vazio-bom"><span class="vb-ic" aria-hidden="true">📦</span><b>Cadastre os materiais primeiro</b><p>Em Mais › Estoque, cadastre o que você usa (luvas, algodão, máscara…). Depois volte aqui.</p></div>'+
+      '<button class="btn main" type="button" data-acao="kit-estoque">Ir para o estoque</button><button class="btn ghost" type="button" data-acao="fecharEnvio">Fechar</button>';
+    else h+='<p class="nota">Deixe vazio o que não usa.</p><div class="kit-l">'+ps.map(function(p){var v=q[p.id];
+        return '<div class="kit-it"><label for="kq-'+esc(p.id)+'"><b>'+esc(p.nome)+'</b><small>'+(p.custo_un!=null?rsO(p.custo_un)+' por '+esc(unP(p.unidade,1)):'sem preço anotado')+'</small></label>'+
+          '<input type="text" id="kq-'+esc(p.id)+'" data-kit-q="'+esc(p.id)+'" inputmode="decimal" autocomplete="off" maxlength="7" placeholder="0" value="'+(v!=null?esc(qtd(v)):'')+'"><span class="kit-un">'+esc(unP(p.unidade,2))+'</span></div>'}).join('')+'</div>'+
+      '<div class="kit-tot" id="kitTot" aria-live="polite"></div>'+
+      '<p class="erro-c" id="kitErro" role="alert" hidden></p><button class="btn main" type="button" data-acao="kit-salvar">Salvar material</button><button class="btn ghost" type="button" data-acao="fecharEnvio">Cancelar</button>';
+    abrirEnvio(h);if(ps.length)kitTotal()}
+  function kitLer(){var f=kitForm,it=[],erro=false;f.ps.forEach(function(p){var el=$('kq-'+p.id);if(!el)return;var v=lerQtd(el.value);if(v===null||v===0)return;if(isNaN(v)){erro=true;return}
+    it.push({produto:p.id,nome:p.nome,unidade:p.unidade,quantidade:v,custo_un:p.custo_un})});return erro?null:it}
+  function kitTotal(){var el=$('kitTot');if(!el||!kitForm)return;
+    kitForm.ps.forEach(function(p){var i=$('kq-'+p.id);if(!i)return;var v=lerQtd(i.value),u=i.parentNode.querySelector('.kit-un');if(u)u.textContent=unP(p.unidade,v&&!isNaN(v)?v:2)});
+    var it=kitLer(),x=kitForm.s;
+    if(!it){el.innerHTML='<span>Use só números, como 2 ou 0,5.</span>';return}
+    if(!it.length){el.innerHTML='<span>Nenhum material marcado.</span>';return}
+    var c=contaKit(it,x.preco,x.duracao);
+    el.innerHTML='<div><span>Material por atendimento</span><b>'+dinheiro(c.material)+'</b></div>'+(c.sobra!=null?'<div><span>Sobra dos '+dinheiro(x.preco)+'</span><b>'+dinheiro(c.sobra)+'</b></div>':'')+
+      (c.hora!=null?'<div class="kh"><span>Por hora de trabalho</span><b>≈ '+dinheiro(c.hora)+'</b></div>':'')+
+      (c.falta.length?'<p>Sem preço anotado: '+esc(c.falta.join(', '))+'. Na próxima entrada no estoque, anote quanto pagou.</p>':'')}
+  function kitSalvar(b){var f=kitForm;if(!f)return;var it=kitLer();if(!it){erroEm('kitErro','Use só números nas quantidades, como 2 ou 0,5.');return}
+    erroEm('kitErro','');b.disabled=true;
+    api('POST','rpc/kit_salvar',{p_servico:f.s.id,p_itens:it.map(function(i){return {produto:i.produto,quantidade:i.quantidade}})}).then(function(j){
+      if(!j||j.r!=='ok'){erroEm('kitErro',j&&j.r==='sem_acesso'?'Você não tem acesso a esse serviço.':'Confira as quantidades e tente de novo.');return}
+      fecharEnvio();toast(it.length?'Material salvo. Ele sai do estoque quando você finalizar um atendimento de '+f.s.nome.toLowerCase()+'.':'Pronto. Esse serviço não dá baixa de material.');carregarKits()},
+      function(e){if(e!=='sessao')erroEm('kitErro',falhaTxt(e,'O material'))}).then(function(){b.disabled=false})}
+  // desfaz vários de uma vez (o mais novo primeiro): finalizar atendimento e saída sem lote
+  function desfazerVarios(auds){var l=(auds||[]).slice().reverse(),i=0;
+    var fim=function(ok){toast(ok?'Pronto, desfeito.':'Desfiz só uma parte. Confira em Mais › Histórico.',!ok);sup.em=0;if(cx.dados||abaAtual==='caixa')carregarCaixa();if(est.dados)carregarEstoque();carregarSup();kits.em=0;if(aberto)desenharSheet()};
+    var passo=function(){if(i>=l.length){fim(true);return}
+      api('POST','rpc/desfazer',{p_id:l[i++]}).then(function(j){if(!j||j.r!=='ok'){fim(false);return}passo()},function(e){if(e!=='sessao')fim(false)})};
+    passo()}
+  // bloco do material dentro do "Finalizar atendimento"
+  function fzMaterial(o){var k=o.kit,it=k?k.itens:[];
+    if(!kits.dados)return '';
+    if(!it.length)return '<p class="nota fz-dica">Para o material sair do estoque sozinho, diga o que você usa em Mais › Serviços e preços.</p>';
+    var falta=it.filter(function(i){return +i.tem<+i.quantidade});
+    return '<div class="fz-mat"><label class="check"><input type="checkbox" id="fzBaixa"'+(o.baixa?' checked':'')+'> Dar baixa do material de sempre</label>'+
+      '<ul>'+it.map(function(i){var f=+i.tem<+i.quantidade;return '<li'+(f?' class="falta"':'')+'>'+esc(qtd(i.quantidade)+' '+unP(i.unidade,+i.quantidade))+' de '+esc(String(i.nome).toLowerCase())+(f?' <small>(no estoque: '+qtd(i.tem)+')</small>':'')+'</li>'}).join('')+'</ul>'+
+      (falta.length?'<p class="fz-falta">O que não tiver no estoque não sai. O resto sai normalmente.</p>':'')+
+      '<div class="fz-conta" id="fzConta"></div></div>'}
+  function fzConta(){var el=$('fzConta'),o=cxForm;if(!el||!o||!o.kit)return;var v=lerPreco($('cxValor').value),c=contaKit(o.kit.itens,v==null||isNaN(v)?null:v);
+    el.innerHTML=(c.falta.length===o.kit.itens.length?'':'<span>Material ≈ '+dinheiro(c.material)+'</span>'+(c.sobra!=null?'<span>Sobra ≈ <b>'+dinheiro(c.sobra)+'</b></span>':''))}
+  function finalizar(b,o,x){b.disabled=true;var baixa=!!($('fzBaixa')&&$('fzBaixa').checked);
+    api('POST','rpc/finalizar_atendimento',{p_horario:o.horario,p_valor:x.valor,p_forma:x.forma,p_obs:x.obs,p_baixa:baixa}).then(function(j){
+      if(!j||j.r!=='ok'){erroEm('cxErro',CX_MSG[j&&j.r]||'Não deu certo. Tente de novo.');if(j&&j.r==='duplicado')carregarCaixa();return}
+      var bx=j.baixas||[],ft=j.faltou||[],msg='Atendimento finalizado: '+rsO(x.valor)+' no caixa'+(bx.length?' e o material saiu do estoque':'')+'.';
+      cx.mes=primeiroDoMes(o.data);carregarCaixa();sup.em=0;carregarSup();if(est.dados)carregarEstoque();kits.em=0;carregarKits();
+      if(!ft.length){fecharEnvio();toastDesf(msg,function(){desfazerVarios(j.auds)});if(aberto)desenharSheet();return}
+      cxForm={fim:j};
+      abrirEnvio('<div><span class="estado confirmado">Finalizado</span><div class="t" id="envT">Atendimento finalizado</div><div class="d">'+esc(rsO(x.valor))+' no caixa.</div></div>'+
+        (bx.length?'<span class="label">Saiu do estoque</span><ul class="fz-res">'+bx.map(function(i){return '<li>✓ '+esc(qtd(i.quantidade)+' '+unP(i.unidade,+i.quantidade))+' de '+esc(String(i.nome).toLowerCase())+'</li>'}).join('')+'</ul>':'')+
+        '<span class="label">Não saiu (faltou no estoque)</span><ul class="fz-res falta">'+ft.map(function(i){return '<li>'+esc(i.nome)+': precisava de '+esc(qtd(i.quantidade))+', tem '+esc(qtd(i.tem))+'</li>'}).join('')+'</ul>'+
+        '<p class="nota">Quando chegar mais, lance a entrada em Mais › Estoque.</p>'+
+        '<button class="btn main" type="button" data-acao="fecharEnvio">Entendi</button><button class="btn ghost" type="button" data-acao="fz-desfazer">'+IC_DESF+'Desfazer</button>');
+      if(aberto)desenharSheet()},
+      function(e){if(e!=='sessao')erroEm('cxErro',falhaTxt(e,'O caixa'))}).then(function(){b.disabled=false})}
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-kit],[data-acao="kit-salvar"],[data-acao="kit-estoque"],[data-acao="fz-desfazer"]');if(!b)return;
+    if(b.hasAttribute('data-kit')){abrirKit(b.getAttribute('data-kit'));return}
+    var a=b.getAttribute('data-acao');
+    if(a==='kit-salvar')kitSalvar(b);
+    if(a==='kit-estoque'){fecharEnvio();irAba('estoque')}
+    if(a==='fz-desfazer'&&cxForm&&cxForm.fim){var au=cxForm.fim.auds;fecharEnvio();desfazerVarios(au)}});
+  document.addEventListener('input',function(e){var t=e.target;if(!t)return;if(t.hasAttribute&&t.hasAttribute('data-kit-q'))kitTotal();if(t.id==='cxValor')fzConta()});
+
   // ---------- estoque ----------
   var UNIDADES=['unidade','caixa','pacote','frasco','tubo','par','ml','g'];
   function carregarEstoque(){
@@ -2086,7 +2180,7 @@
   }
   function prodPorId(id){return ((est.dados&&est.dados.produtos)||[]).filter(function(p){return p.id===id})[0]}
   function estStatus(p,hj){var venc=0,perto=null,tot=+p.total||0;
-    (p.lotes||[]).forEach(function(l){if(+l.quantidade>0){if(l.validade<hj)venc++;else{var n=difDias(hj,l.validade);if(n<=30&&(perto===null||n<perto))perto=n}}});
+    (p.lotes||[]).forEach(function(l){if(+l.quantidade>0&&l.validade){if(l.validade<hj)venc++;else{var n=difDias(hj,l.validade);if(n<=30&&(perto===null||n<perto))perto=n}}});
     if(venc)return ['bad','Lote vencido'];if(tot<=0)return ['bad','Acabou'];if(+p.minimo>0&&tot<+p.minimo)return ['warn','Abaixo do mínimo'];
     if(perto!==null)return ['warn',perto===0?'Vence hoje':'Vence em '+perto+(perto===1?' dia':' dias')];return ['','Em dia']}
   function desenharEstoque(){
@@ -2098,82 +2192,91 @@
         sup.lista&&d.produtos.length?'<div class="est-ok">'+IC_OK+'Supervisão: tudo certo com o estoque.</div>':'')+
       '<button class="btn main" type="button" data-est-novo>'+IC_MAIS+'Cadastrar produto ou material</button></div>';
     if(!d.produtos.length){box.innerHTML=h+'<div class="vazio-bom"><span class="vb-ic" aria-hidden="true">📦</span><b>Seu estoque começa aqui</b><p>Cadastre os produtos e materiais que você usa nos atendimentos. Depois é só lançar o que chega e o que sai.</p></div>';return}
-    h+=d.produtos.map(function(p){var st=estStatus(p,hj),ls=(p.lotes||[]).filter(function(l){return +l.quantidade>0});
+    h+=d.produtos.map(function(p){var st=estStatus(p,hj),ls=(p.lotes||[]).filter(function(l){return +l.quantidade>0}),lv=p.vence===false?[]:ls;
       return '<div class="card est"><div class="est-t"><b>'+esc(p.nome)+'</b><span class="pil '+st[0]+'">'+esc(st[1])+'</span></div>'+
         '<div class="est-q"><b>'+qtd(p.total)+'</b>'+esc(unP(p.unidade,p.total))+(+p.minimo>0?' · mínimo '+qtd(p.minimo):'')+(todas()&&p.profissional?' · '+esc(primeiro(nomeProf(p.profissional))):'')+'</div>'+
-        (ls.length?'<ul class="est-lotes">'+ls.map(function(l){var v=l.validade<hj,n=difDias(hj,l.validade);
+        (lv.length?'<ul class="est-lotes">'+lv.map(function(l){var v=l.validade<hj,n=difDias(hj,l.validade);
           return '<li class="'+(v?'venc':n<=30?'perto':'')+'"><span>Lote '+esc(l.codigo)+'</span><b>'+qtd(l.quantidade)+'</b><small>'+(v?'Vencido desde '+dataBR(l.validade):'Validade '+dataBR(l.validade)+(n<=30?' · '+(n===0?'vence hoje':'vence em '+n+(n===1?' dia':' dias')):''))+'</small></li>'}).join('')+'</ul>':'')+
         '<div class="cli-acoes"><button type="button" data-est-ent="'+esc(p.id)+'">'+IC_ENT+'Entrada</button><button type="button" data-est-sai="'+esc(p.id)+'"'+(ls.length?'':' disabled')+'>'+IC_SAI+'Saída</button>'+
         '<button type="button" data-est-det="'+esc(p.id)+'">'+IC_DET+'Detalhes</button></div></div>'}).join('');
     box.innerHTML=h;
   }
   function chipMot(m){return '<button class="chip" type="button" data-es-mot="'+esc(m)+'" aria-pressed="'+(estForm.motivo===m)+'">'+esc(m)+'</button>'}
-  function formProduto(p){estForm={tipo:'produto',p:p||null,unidade:p?(p.unidade==='un'?'unidade':p.unidade):'unidade'};
+  function formProduto(p){estForm={tipo:'produto',p:p||null,unidade:p?(p.unidade==='un'?'unidade':p.unidade):'unidade',vence:p?p.vence!==false:true};
     var us=UNIDADES.concat(p&&UNIDADES.indexOf(estForm.unidade)<0?[estForm.unidade]:[]);
     abrirEnvio('<div><span class="estado livre">Estoque</span><div class="t" id="envT">'+(p?'Mudar '+esc(p.nome):'Cadastrar produto ou material')+'</div></div>'+
       '<label for="esNome">Nome</label><input type="text" id="esNome" maxlength="80" autocomplete="off" placeholder="Ex.: algodão, luvas, máscara calmante" value="'+esc(p?p.nome:'')+'">'+
       '<span class="label">Como você conta</span><div class="chips" role="group" aria-label="Unidade">'+us.map(function(u){return '<button class="chip" type="button" data-es-un="'+esc(u)+'" aria-pressed="'+(estForm.unidade===u)+'">'+esc(u)+'</button>'}).join('')+'</div>'+
+      '<span class="label">Tem data de validade?</span><div class="chips" role="group" aria-label="Tem data de validade"><button class="chip" type="button" data-es-vence="1" aria-pressed="'+estForm.vence+'">Sim</button><button class="chip" type="button" data-es-vence="0" aria-pressed="'+!estForm.vence+'">Não</button></div>'+
+      '<p class="nota" id="esVenceN">'+(estForm.vence?VENCE_SIM:VENCE_NAO)+'</p>'+
       '<label for="esMin">Quantidade mínima</label><input type="text" id="esMin" inputmode="decimal" autocomplete="off" maxlength="8" placeholder="Ex.: 2" value="'+(p&&+p.minimo>0?qtd(p.minimo):'')+'">'+
       '<p class="nota">Quando ficar abaixo disso, a supervisão avisa. Deixe vazio se não precisar de aviso.</p>'+
       '<p class="erro-c" id="esErro" role="alert" hidden></p><button class="btn main" type="button" data-acao="es-produto">'+(p?'Continuar':'Cadastrar')+'</button>'+
       '<button class="btn ghost" type="button" data-acao="'+(p?'es-voltar-det':'fecharEnvio')+'">'+(p?'Voltar':'Cancelar')+'</button>');
     if(!p)$('esNome').focus()}
+  var VENCE_SIM='Você anota o lote e a validade quando chega. A supervisão avisa antes de vencer.',VENCE_NAO='Sem lote nem validade: você só anota quanto chegou e quanto saiu. Bom para luva, algodão, lençol descartável.';
   function salvarProduto(b){var f=estForm,p=f.p;
     if(f.etapa==='confirmar'){gravarProduto(b,f.novo);return}
     var nome=$('esNome').value.trim(),mn=$('esMin').value.trim()===''?0:lerQtd($('esMin').value);
     if(!nome){erroEm('esErro','Escreva o nome do produto.');return}
     if(mn==null||isNaN(mn)||mn<0){erroEm('esErro','Escreva a quantidade mínima só com números (ou deixe vazio).');return}
-    var novo={nome:nome,unidade:f.unidade,minimo:mn};
-    if(p){var m=mudancas({nome:p.nome,unidade:p.unidade==='un'?'unidade':p.unidade,minimo:p.minimo},novo);if(!m.length){abrirDetalhes(p.id);return}
+    var novo={nome:nome,unidade:f.unidade,minimo:mn,vence:f.vence};
+    if(p){var m=mudancas({nome:p.nome,unidade:p.unidade==='un'?'unidade':p.unidade,minimo:p.minimo,vence:p.vence!==false},novo);if(!m.length){abrirDetalhes(p.id);return}
       f.novo=novo;f.etapa='confirmar';
       abrirEnvio('<div><span class="estado pedido">Confirmar</span><div class="t" id="envT">Confirmar a mudança?</div><div class="d">'+esc(p.nome)+'</div></div>'+listaMud(m)+
         '<p class="nota">A mudança fica guardada no histórico do produto.</p><p class="erro-c" id="esErro" role="alert" hidden></p>'+
         '<button class="btn main" type="button" data-acao="es-produto">Sim, salvar a mudança</button><button class="btn ghost" type="button" data-acao="es-voltar-det">Voltar</button>');return}
     gravarProduto(b,novo)}
   function gravarProduto(b,x){var p=estForm.p;b.disabled=true;
-    api('POST','rpc/produto_salvar',{p_id:p?p.id:null,p_nome:x.nome,p_unidade:x.unidade,p_minimo:x.minimo,p_prof:p?null:minhaProf()}).then(function(j){
+    api('POST','rpc/produto_salvar',{p_id:p?p.id:null,p_nome:x.nome,p_unidade:x.unidade,p_minimo:x.minimo,p_prof:p?null:minhaProf(),p_vence:x.vence}).then(function(j){
       if(!j||j.r!=='ok'){erroEm('esErro',esMsg(j));return}
       fecharEnvio();sup.em=0;
       if(p){toastDesf('Produto atualizado.',j.aud);carregarEstoque();carregarSup();return}
-      toast('Cadastrado! Agora lance a primeira entrada, com lote e validade.');
+      toast(x.vence?'Cadastrado! Agora lance a primeira entrada, com lote e validade.':'Cadastrado! Agora lance a primeira entrada.');
       carregarEstoque().then(function(){if(prodPorId(j.id))formEntrada(j.id)})},function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
   function esMsg(j){var r=j&&j.r;return r==='lote'?'Lote e validade são obrigatórios.':
     r==='validade_diferente'?'Esse lote já foi cadastrado com a validade '+dataBR(j.validade)+'. Confira na embalagem: se a validade for outra, é outro lote.':
     r==='dados'?'Confira a quantidade e o motivo.':r==='data'?'Escolha uma data até hoje.':
     r==='sem_saldo'?'Esse lote só tem '+qtd(j.tem)+'. O estoque não pode ficar negativo.':r==='lote_errado'?'Esse lote não é deste produto.':
     r==='repetido'?'Já existe um com esse nome. Confira na lista.':r==='tem_estoque'?'Ainda tem estoque desse produto. Lance a saída antes de tirar da lista.':
+    r==='sem_validade'?'Ainda tem '+qtd(j.tem)+' sem validade anotada. Lance a saída delas (Correção de contagem) e depois a entrada com lote e validade.':
     r==='sem_acesso'?'Você não tem acesso a esse produto.':'Não deu certo. Tente de novo.'}
-  function formEntrada(id){var p=prodPorId(id);if(!p)return;estForm={tipo:'entrada',p:p,motivo:'Compra'};
+  function formEntrada(id){var p=prodPorId(id);if(!p)return;estForm={tipo:'entrada',p:p,motivo:'Compra'};var vence=p.vence!==false;
     abrirEnvio('<div><span class="estado confirmado">Entrada</span><div class="t" id="envT">Chegou '+esc(p.nome)+'</div><div class="d">Tem agora: '+qtd(p.total)+' '+esc(unP(p.unidade,p.total))+'</div></div>'+
-      '<label for="esLote">Lote</label><input type="text" id="esLote" maxlength="40" autocomplete="off" list="esLotes" placeholder="O código do lote, na embalagem">'+
+      (vence?'<label for="esLote">Lote</label><input type="text" id="esLote" maxlength="40" autocomplete="off" list="esLotes" placeholder="O código do lote, na embalagem">'+
       '<datalist id="esLotes">'+(p.lotes||[]).map(function(l){return '<option value="'+esc(l.codigo)+'">'}).join('')+'</datalist>'+
-      '<label for="esVal">Validade</label><input type="date" id="esVal"><p class="nota" id="esValNota" hidden></p>'+
+      '<label for="esVal">Validade</label><input type="date" id="esVal"><p class="nota" id="esValNota" hidden></p>':'')+
       '<label for="esQtd">Quantidade que chegou ('+esc(unP(p.unidade,2))+')</label><input type="text" id="esQtd" inputmode="decimal" autocomplete="off" maxlength="8" placeholder="Ex.: 5">'+
+      '<label for="esCusto">Quanto pagou por tudo? <small class="opc">(se quiser)</small></label><input type="text" id="esCusto" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="Ex.: 25,00">'+
+      '<p class="nota">Com isso o painel calcula quanto custa o material de cada atendimento.</p>'+
       '<label for="esData">Data</label><input type="date" id="esData" max="'+hojeSP()+'" value="'+hojeSP()+'">'+
       '<span class="label">Motivo</span><div class="chips" role="group" aria-label="Motivo">'+['Compra','Ganhei de presente','Correção de contagem'].map(chipMot).join('')+'</div>'+
       '<input type="text" id="esMot" maxlength="120" autocomplete="off" value="Compra" aria-label="Motivo da entrada">'+
       '<p class="erro-c" id="esErro" role="alert" hidden></p><button class="btn main" type="button" data-acao="es-entrada">Salvar entrada</button><button class="btn ghost" type="button" data-acao="fecharEnvio">Cancelar</button>');
+    if(!vence){$('esQtd').focus();return}
     $('esLote').oninput=function(){var c=this.value.trim().toLowerCase(),l=(p.lotes||[]).filter(function(x){return String(x.codigo).toLowerCase()===c})[0],v=$('esVal'),n=$('esValNota');
       if(l){v.value=l.validade;v.disabled=true;n.textContent='Esse lote já está cadastrado. A validade é '+dataBR(l.validade)+'.';n.hidden=false}
       else{if(v.disabled)v.value='';v.disabled=false;n.hidden=true}};
     $('esLote').focus()}
-  function salvarEntrada(b){var p=estForm.p,lote=$('esLote').value.trim(),val=$('esVal').value,q=lerQtd($('esQtd').value),d=$('esData').value,m=$('esMot').value.trim(),hj=hojeSP();
-    var existe=(p.lotes||[]).filter(function(x){return String(x.codigo).toLowerCase()===lote.toLowerCase()})[0];
-    if(!lote){erroEm('esErro','Escreva o lote. Ele vem escrito na embalagem (às vezes como "L" ou "Lote").');return}
-    if(!existe&&!val){erroEm('esErro','Escolha a validade. Lote sem validade não pode ser salvo.');return}
-    if(!existe&&val<hj){erroEm('esErro','Essa validade já passou. Produto vencido não deve entrar no estoque.');return}
+  function salvarEntrada(b){var p=estForm.p,vence=p.vence!==false,lote=vence?$('esLote').value.trim():'',val=vence?$('esVal').value:'',q=lerQtd($('esQtd').value),d=$('esData').value,m=$('esMot').value.trim(),hj=hojeSP(),cu=lerPreco($('esCusto').value);
+    var existe=vence&&(p.lotes||[]).filter(function(x){return String(x.codigo).toLowerCase()===lote.toLowerCase()})[0];
+    if(vence&&!lote){erroEm('esErro','Escreva o lote. Ele vem escrito na embalagem (às vezes como "L" ou "Lote").');return}
+    if(vence&&!existe&&!val){erroEm('esErro','Escolha a validade. Lote sem validade não pode ser salvo.');return}
+    if(vence&&!existe&&val<hj){erroEm('esErro','Essa validade já passou. Produto vencido não deve entrar no estoque.');return}
     if(q==null||isNaN(q)||q<=0){erroEm('esErro','Escreva a quantidade com números, maior que zero.');return}
     if(!d||d>hj){erroEm('esErro','Escolha uma data até hoje.');return}
     if(!m){erroEm('esErro','Escreva o motivo da entrada.');return}
+    if(cu!==null&&(isNaN(cu)||cu<=0)){erroEm('esErro','Escreva quanto pagou só com números, como 25,00 (ou deixe vazio).');return}
     erroEm('esErro','');b.disabled=true;
-    api('POST','rpc/estoque_entrada',{p_produto:p.id,p_lote:lote,p_validade:existe?null:val,p_quantidade:q,p_data:d,p_motivo:m}).then(function(j){
+    api('POST','rpc/estoque_entrada',{p_produto:p.id,p_lote:vence?lote:null,p_validade:existe||!vence?null:val,p_quantidade:q,p_data:d,p_motivo:m,p_custo:cu}).then(function(j){
       if(!j||j.r!=='ok'){erroEm('esErro',esMsg(j));return}
-      fecharEnvio();toastDesf('Entrada salva: '+qtd(q)+' '+unP(p.unidade,q)+'.',j.aud);carregarEstoque();carregarSup()},function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
+      fecharEnvio();toastDesf('Entrada salva: '+qtd(q)+' '+unP(p.unidade,q)+'.',j.aud);carregarEstoque();carregarSup();if(cu)kits.em=0},function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
   function formSaida(id){var p=prodPorId(id);if(!p)return;var hj=hojeSP(),ls=(p.lotes||[]).filter(function(l){return +l.quantidade>0}).sort(function(a,c){return a.validade<c.validade?-1:a.validade>c.validade?1:0});if(!ls.length)return;
-    estForm={tipo:'saida',p:p,lote:ls[0].id,motivo:'Uso em atendimento'};
-    abrirEnvio('<div><span class="estado pedido">Saída</span><div class="t" id="envT">Saiu '+esc(p.nome)+'</div><div class="d">'+(ls.length>1?'O lote que vence primeiro já vem marcado.':'Confira o lote e a quantidade.')+'</div></div>'+
-      '<span class="label">De qual lote saiu</span><div class="lotes-op" role="group" aria-label="Lote">'+ls.map(function(l){var v=l.validade<hj;
-        return '<button class="lote-op'+(v?' venc':'')+'" type="button" data-es-lote="'+esc(l.id)+'" aria-pressed="'+(estForm.lote===l.id)+'"><b>Lote '+esc(l.codigo)+'</b><small>'+(v?'Vencido desde '+dataBR(l.validade):'Validade '+dataBR(l.validade))+'</small><span class="q">tem '+qtd(l.quantidade)+'</span></button>'}).join('')+'</div>'+
+    var vence=p.vence!==false,bom=ls.filter(function(l){return !l.validade||l.validade>=hj})[0]||ls[0];
+    estForm={tipo:'saida',p:p,lote:vence?bom.id:null,auto:!vence,motivo:'Uso em atendimento'};
+    abrirEnvio('<div><span class="estado pedido">Saída</span><div class="t" id="envT">Saiu '+esc(p.nome)+'</div><div class="d">'+(!vence?'Tem '+qtd(p.total)+' '+esc(unP(p.unidade,p.total))+'.':ls.length>1?'O lote dentro da validade que vence primeiro já vem marcado.':'Confira o lote e a quantidade.')+'</div></div>'+
+      (vence?'<span class="label">De qual lote saiu</span><div class="lotes-op" role="group" aria-label="Lote">'+ls.map(function(l){var v=l.validade<hj;
+        return '<button class="lote-op'+(v?' venc':'')+'" type="button" data-es-lote="'+esc(l.id)+'" aria-pressed="'+(estForm.lote===l.id)+'"><b>Lote '+esc(l.codigo)+'</b><small>'+(v?'Vencido desde '+dataBR(l.validade):'Validade '+dataBR(l.validade))+'</small><span class="q">tem '+qtd(l.quantidade)+'</span></button>'}).join('')+'</div>':'')+
       '<label for="esQtd">Quantidade que saiu ('+esc(unP(p.unidade,2))+')</label><input type="text" id="esQtd" inputmode="decimal" autocomplete="off" maxlength="8" placeholder="Ex.: 1">'+
       '<label for="esData">Data</label><input type="date" id="esData" max="'+hj+'" value="'+hj+'">'+
       '<span class="label">Motivo</span><div class="chips" role="group" aria-label="Motivo">'+['Uso em atendimento','Descarte (vencido)','Perda ou quebra','Correção de contagem'].map(chipMot).join('')+'</div>'+
@@ -2183,21 +2286,23 @@
     avisoVenc()}
   function loteSel(){var f=estForm;return f&&f.p?(f.p.lotes||[]).filter(function(x){return x.id===f.lote})[0]:null}
   function avisoVenc(){var l=loteSel(),e=$('esVenc'),m=($('esMot')||{}).value||'';if(e)e.hidden=!(l&&l.validade<hojeSP()&&!/descart|venc|perda|lixo/i.test(m))}
-  function salvarSaida(b){var p=estForm.p,l=loteSel(),q=lerQtd($('esQtd').value),d=$('esData').value,m=$('esMot').value.trim();
-    if(!l){erroEm('esErro','Escolha de qual lote saiu.');return}
+  function salvarSaida(b){var p=estForm.p,auto=estForm.auto,l=loteSel(),q=lerQtd($('esQtd').value),d=$('esData').value,m=$('esMot').value.trim();
+    if(!auto&&!l){erroEm('esErro','Escolha de qual lote saiu.');return}
     if(q==null||isNaN(q)||q<=0){erroEm('esErro','Escreva a quantidade com números, maior que zero.');return}
-    if(q>+l.quantidade){erroEm('esErro','O lote '+l.codigo+' só tem '+qtd(l.quantidade)+'. O estoque não pode ficar negativo.');return}
+    if(auto&&q>+p.total){erroEm('esErro','Só tem '+qtd(p.total)+' '+unP(p.unidade,p.total)+'. O estoque não pode ficar negativo.');return}
+    if(!auto&&q>+l.quantidade){erroEm('esErro','O lote '+l.codigo+' só tem '+qtd(l.quantidade)+'. O estoque não pode ficar negativo.');return}
     if(!d||d>hojeSP()){erroEm('esErro','Escolha uma data até hoje.');return}
     if(!m){erroEm('esErro','Escreva o motivo da saída.');return}
     erroEm('esErro','');b.disabled=true;
-    api('POST','rpc/estoque_saida',{p_produto:p.id,p_lote:l.id,p_quantidade:q,p_data:d,p_motivo:m}).then(function(j){
-      if(!j||j.r!=='ok'){erroEm('esErro',esMsg(j));if(j&&j.r==='sem_saldo')carregarEstoque();return}
-      fecharEnvio();toastDesf('Saída salva: '+qtd(q)+' '+unP(p.unidade,q)+'.',j.aud);carregarEstoque();carregarSup()},function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
-  function abrirDetalhes(id){var p=prodPorId(id);if(!p)return;estForm={tipo:'det',p:p};var hj=hojeSP(),ls=p.lotes||[],mv=p.movimentos||[];
-    var h='<div><span class="estado livre">Estoque</span><div class="t" id="envT">'+esc(p.nome)+'</div><div class="d">Tem '+qtd(p.total)+' '+esc(unP(p.unidade,p.total))+(+p.minimo>0?' · mínimo '+qtd(p.minimo):'')+'</div></div>';
+    (auto?api('POST','rpc/estoque_saida_auto',{p_produto:p.id,p_quantidade:q,p_data:d,p_motivo:m}):api('POST','rpc/estoque_saida',{p_produto:p.id,p_lote:l.id,p_quantidade:q,p_data:d,p_motivo:m})).then(function(j){
+      if(!j||j.r!=='ok'){erroEm('esErro',auto&&j&&j.r==='sem_saldo'?'Só tem '+qtd(j.tem)+' '+unP(p.unidade,j.tem)+'. O estoque não pode ficar negativo.':esMsg(j));if(j&&j.r==='sem_saldo')carregarEstoque();return}
+      fecharEnvio();toastDesf('Saída salva: '+qtd(q)+' '+unP(p.unidade,q)+'.',auto?function(){desfazerVarios(j.auds)}:j.aud);carregarEstoque();carregarSup()},function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
+  function abrirDetalhes(id){var p=prodPorId(id);if(!p)return;estForm={tipo:'det',p:p};var hj=hojeSP(),ls=p.vence===false?[]:p.lotes||[],mv=p.movimentos||[];
+    var h='<div><span class="estado livre">Estoque</span><div class="t" id="envT">'+esc(p.nome)+'</div><div class="d">Tem '+qtd(p.total)+' '+esc(unP(p.unidade,p.total))+(+p.minimo>0?' · mínimo '+qtd(p.minimo):'')+(p.vence===false?' · sem validade':'')+'</div></div>'+
+      (p.custo_un!=null?'<div class="est-custo"><span>Custo médio</span><b>'+dinheiro(p.custo_un)+' por '+esc(unP(p.unidade,1))+'</b></div>':'');
     if(ls.length)h+='<span class="label">Lotes</span><div class="lotes-op">'+ls.map(function(l){return '<button class="lote-op'+(l.validade<hj&&+l.quantidade>0?' venc':'')+'" type="button" data-es-corrigir="'+esc(l.id)+'"><b>Lote '+esc(l.codigo)+'</b><small>Validade '+dataBR(l.validade)+' · tocar para corrigir</small><span class="q">'+qtd(l.quantidade)+'</span></button>'}).join('')+'</div>';
-    h+='<span class="label">Últimas entradas e saídas</span>'+(mv.length?'<ul class="mov">'+mv.map(function(m){return '<li'+(m.desfeito?' class="desfeito"':m.desfazer?' class="desfaz"':'')+'><span>'+esc(m.motivo)+(m.desfeito?' <span class="tag-mud">desfeito</span>':'')+'<br><small>'+dataBR(m.data)+' · lote '+esc(m.lote)+'</small></span><span class="'+(m.tipo==='entrada'?'m-e':'m-s')+'">'+(m.tipo==='entrada'?'+ ':'− ')+qtd(m.quantidade)+'</span></li>'}).join('')+'</ul>':'<p class="nota">Nada lançado ainda.</p>');
-    h+='<button class="btn ghost" type="button" data-acao="es-mudar">Mudar nome, unidade ou mínimo</button>'+(+p.total>0?'':'<button class="btn bad" type="button" data-acao="es-perg-arq">Tirar da lista…</button>')+'<button class="btn ghost" type="button" data-acao="fecharEnvio">Fechar</button>';
+    h+='<span class="label">Últimas entradas e saídas</span>'+(mv.length?'<ul class="mov">'+mv.map(function(m){return '<li'+(m.desfeito?' class="desfeito"':m.desfazer?' class="desfaz"':'')+'><span>'+esc(m.motivo)+(m.desfeito?' <span class="tag-mud">desfeito</span>':'')+'<br><small>'+dataBR(m.data)+(m.lote?' · lote '+esc(m.lote):'')+(m.custo!=null?' · pagou '+rsO(m.custo):'')+'</small></span><span class="'+(m.tipo==='entrada'?'m-e':'m-s')+'">'+(m.tipo==='entrada'?'+ ':'− ')+qtd(m.quantidade)+'</span></li>'}).join('')+'</ul>':'<p class="nota">Nada lançado ainda.</p>');
+    h+='<button class="btn ghost" type="button" data-acao="es-mudar">Mudar nome, unidade, validade ou mínimo</button>'+(+p.total>0?'':'<button class="btn bad" type="button" data-acao="es-perg-arq">Tirar da lista…</button>')+'<button class="btn ghost" type="button" data-acao="fecharEnvio">Fechar</button>';
     abrirEnvio(h)}
   function formLote(lid){var p=estForm.p,l=(p.lotes||[]).filter(function(x){return x.id===lid})[0];if(!l)return;estForm={tipo:'lote',p:p,l:l};
     abrirEnvio('<div><span class="estado pedido">Corrigir lote</span><div class="t" id="envT">'+esc(p.nome)+' · lote '+esc(l.codigo)+'</div><div class="d">Use só para corrigir um erro de digitação. A correção fica registrada na supervisão.</div></div>'+
@@ -2357,8 +2462,11 @@
       function(e){if(minha!==tar.seq||e==='sessao')return;tar.erro=e==='ausente'?'banco':e==='rede'?'rede':'erro';desenharTarefas();desenharTarIni()})}
   function quandoTar(t){if(!t.para)return null;var k=difDias(hojeSP(),t.para);
     return k<0?{t:'Atrasada · '+curta(t.para),c:'atr'}:k===0?{t:'Hoje',c:'hoje'}:k===1?{t:'Amanhã',c:''}:{t:cap(semana(t.para)).slice(0,3)+', '+curta(t.para),c:''}}
+  // aviso no celular: "hoje 10h", "amanhã 9h30", "sex, 26/12 8h"
+  function horaCurta(h){var p=h.split(':');return (+p[0])+'h'+(p[1]==='00'?'':p[1])}
+  function avisoRot(av){var d=av.slice(0,10),k=difDias(hojeSP(),d);return (k===0?'hoje':k===1?'amanhã':k===-1?'ontem':semana(d).slice(0,3)+', '+curta(d))+' '+horaCurta(av.slice(11,16))}
   function atencaoTar(t){var q=quandoTar(t);return t.prioridade===1||(q&&(q.c==='atr'||q.c==='hoje'))}
-  function linhaTar(t,feita,comPri){var q=quandoTar(t),meta=(comPri?'<span class="tar-p '+PRI[t.prioridade].c+'"><i></i>'+PRI[t.prioridade].n+'</span>':'')+(q&&!feita?'<span class="tar-q '+q.c+'">'+esc(q.t)+'</span>':'');
+  function linhaTar(t,feita,comPri){var q=quandoTar(t),meta=(comPri?'<span class="tar-p '+PRI[t.prioridade].c+'"><i></i>'+PRI[t.prioridade].n+'</span>':'')+(q&&!feita?'<span class="tar-q '+q.c+'">'+esc(q.t)+'</span>':'')+(t.aviso&&!feita?'<span class="tar-a'+(t.avisado?' ok':'')+'">'+IC_SINO+(t.avisado?'Avisado':esc(avisoRot(t.aviso)))+'</span>':'');
     return '<li class="tar'+(feita?' feita':'')+'"><button class="tar-ck" type="button" data-tar-ck="'+esc(t.id)+'" aria-pressed="'+!!feita+'" aria-label="'+(feita?'Desmarcar: ':'Marcar como feita: ')+esc(t.texto)+'">'+IC_CK+'</button>'+
       '<button class="tar-tx" type="button" data-tar-ed="'+esc(t.id)+'"><span>'+esc(t.texto)+'</span>'+(meta?'<small>'+meta+'</small>':'')+'</button></li>'}
   function tarPorId(id){var d=tar.dados;if(!d)return null;return (d.pendentes||[]).concat(d.feitas||[]).filter(function(t){return t.id===id})[0]||null}
@@ -2377,24 +2485,38 @@
     if(!el)return;el.hidden=!pe.length;if(!pe.length)return;
     el.innerHTML='<div class="tar-ini-h"><b>Tarefas</b><button type="button" class="tar-ver" data-ir="tarefas">'+(pe.length>3?'Ver todas ('+pe.length+')':'Abrir')+'</button></div><ul class="tar-l">'+pe.slice(0,3).map(function(t){return linhaTar(t,false,true)}).join('')+'</ul>'}
   function formTarefa(t){var hj=hojeSP(),am=somaDias(hj,1),mo=!t||!t.para?'':t.para===hj?'hoje':t.para===am?'amanha':'outra';
-    tarForm={t:t,pri:t?t.prioridade:2,modo:mo,data:t&&t.para||''};
+    var temAv=!!(tar.dados&&'celular' in tar.dados),av=t&&t.aviso&&!t.avisado?t.aviso:'';
+    tarForm={t:t,pri:t?t.prioridade:2,modo:mo,data:t&&t.para||'',avisar:!!av,temAv:temAv};
     var ch=function(v,r){return '<button class="chip" type="button" data-tar-para="'+v+'" aria-pressed="'+(mo===v)+'">'+r+'</button>'};
     abrirEnvio('<div><span class="estado livre">Tarefa</span><div class="t" id="envT">'+(t?'Mudar tarefa':'Nova tarefa')+'</div></div>'+
       '<label for="tarTxt">O que precisa fazer?</label><textarea id="tarTxt" maxlength="200" rows="2" placeholder="Ex.: comprar algodão e luvas">'+esc(t?t.texto:'')+'</textarea>'+
       '<span class="label">Prioridade</span><div class="chips tar-pri" role="group" aria-label="Prioridade">'+[1,2,3].map(function(k){return '<button class="chip '+PRI[k].c+'" type="button" data-tar-pri="'+k+'" aria-pressed="'+(tarForm.pri===k)+'"><i aria-hidden="true"></i>'+PRI[k].n+'</button>'}).join('')+'</div>'+
       '<span class="label">Para quando? <small class="opc">(se quiser)</small></span><div class="chips" role="group" aria-label="Para quando">'+ch('','Sem data')+ch('hoje','Hoje')+ch('amanha','Amanhã')+ch('outra','Outro dia')+'</div>'+
       '<input type="date" id="tarData" aria-label="Data da tarefa" min="'+hj+'" value="'+esc(mo==='outra'?tarForm.data:'')+'"'+(mo==='outra'?'':' hidden')+'>'+
+      (temAv?'<span class="label">Me avisar no celular?</span><div class="chips" role="group" aria-label="Me avisar no celular"><button class="chip" type="button" data-tar-av="0" aria-pressed="'+!av+'">Não</button><button class="chip" type="button" data-tar-av="1" aria-pressed="'+!!av+'">'+IC_SINO+'Sim, me avisar</button></div>'+
+        '<div class="tar-av" id="tarAv"'+(av?'':' hidden')+'><div><label for="tarAvD">Dia</label><input type="date" id="tarAvD" min="'+hj+'" value="'+esc(av.slice(0,10))+'"></div><div><label for="tarAvH">Hora</label><input type="time" id="tarAvH" step="300" value="'+esc(av.slice(11,16))+'"></div></div>'+
+        '<p class="nota" id="tarAvN"'+(av?'':' hidden')+'>'+(tar.dados.celular?'O aviso chega no app ntfy, igual aos pedidos de horário.':'O aviso no celular ainda não está ligado. Veja como ligar em Mais › Segurança.')+'</p>':'')+
       '<p class="erro-c" id="tarErro" role="alert" hidden></p><button class="btn main" type="button" data-acao="tar-salvar">Salvar tarefa</button>'+
       (t?'<button class="btn bad" type="button" data-acao="tar-apagar">Apagar tarefa</button>':'')+'<button class="btn ghost" type="button" data-acao="fecharEnvio">Cancelar</button>');
     if(!t)$('tarTxt').focus()}
+  function tarAvPadrao(){var hj=hojeSP(),f=tarForm,dia=f.modo==='hoje'?hj:f.modo==='amanha'?somaDias(hj,1):f.modo==='outra'&&$('tarData').value||hj,a=agoraSP(),h=a.getUTCHours();
+    if(dia<hj)dia=hj;var hora=dia===hj&&h>=8?(h>=22?null:dd(h+1)+':00'):'09:00';if(!hora){dia=somaDias(hj,1);hora='09:00'}
+    if(!$('tarAvD').value)$('tarAvD').value=dia;if(!$('tarAvH').value)$('tarAvH').value=hora}
   function salvarTarefa(b){var f=tarForm;if(!f)return;var tx=$('tarTxt').value.replace(/\s+/g,' ').trim(),hj=hojeSP(),pa=f.modo==='hoje'?hj:f.modo==='amanha'?somaDias(hj,1):f.modo==='outra'?$('tarData').value:null;
     if(!tx){erroEm('tarErro','Escreva o que precisa fazer.');return}
     if(f.modo==='outra'&&!pa){erroEm('tarErro','Escolha o dia.');return}
+    var corpo={p_id:f.t?f.t.id:null,p_texto:tx,p_prioridade:f.pri,p_para:pa};
+    if(f.temAv){var ad=f.avisar&&$('tarAvD').value,ah=f.avisar&&$('tarAvH').value;
+      if(f.avisar&&(!ad||!ah)){erroEm('tarErro','Escolha o dia e a hora do aviso.');return}
+      if(f.avisar){var ag=agoraSP(),ags=hojeSP()+'T'+dd(ag.getUTCHours())+':'+dd(ag.getUTCMinutes());
+        if(ad+'T'+ah<ags&&!(f.t&&f.t.aviso===ad+'T'+ah)){erroEm('tarErro','Esse horário já passou. Escolha outro para o aviso.');return}}
+      corpo.p_aviso=f.avisar?ad+'T'+ah:null}
     erroEm('tarErro','');b.disabled=true;
-    api('POST','rpc/tarefa_salvar',{p_id:f.t?f.t.id:null,p_texto:tx,p_prioridade:f.pri,p_para:pa}).then(function(j){
-      if(!j||j.r!=='ok'){erroEm('tarErro',j&&j.r==='limite'?'Já tem muitas tarefas abertas. Marque algumas como feitas antes.':'Confira o texto e o dia e tente de novo.');return}
+    api('POST','rpc/tarefa_salvar',corpo).then(function(j){
+      if(!j||j.r!=='ok'){erroEm('tarErro',j&&j.r==='limite'?'Já tem muitas tarefas abertas. Marque algumas como feitas antes.':j&&j.r==='aviso'?'Esse horário já passou. Escolha outro para o aviso.':'Confira o texto e o dia e tente de novo.');return}
       fecharEnvio();var novo=!f.t;
-      if(novo)toastDesf('Tarefa salva.',function(){tarApagar(j.id,true)});else toast('Tarefa salva.');carregarTarefas()},
+      var msg=corpo.p_aviso?'Tarefa salva. Aviso '+avisoRot(corpo.p_aviso)+'.':'Tarefa salva.';
+      if(novo)toastDesf(msg,function(){tarApagar(j.id,true)});else toast(msg);carregarTarefas()},
       function(e){if(e!=='sessao')erroEm('tarErro',falhaTxt(e,'A lista de tarefas'))}).then(function(){b.disabled=false})}
   // apagar (ou, com "desfazendo", desfazer o que acabou de ser criado); trazer de volta: tarVolta
   function tarApagar(id,desfazendo){return api('POST','rpc/tarefa_apagar',{p_id:id,p_volta:false}).then(function(j){
@@ -2407,12 +2529,13 @@
       if(!j||j.r!=='ok'){toast('Não deu certo. Tente de novo.',true);carregarTarefas();return}
       if(feita)toastDesf('Tarefa feita ✓',function(){api('POST','rpc/tarefa_feita',{p_id:id,p_feita:false}).then(function(){toast('Pronto, desfeito.');carregarTarefas()})});else toast('A tarefa voltou para a lista.');
       setTimeout(carregarTarefas,feita?450:0)},function(e){if(e!=='sessao'){toast(falhaTxt(e,'A lista de tarefas'),true);carregarTarefas()}})}
-  document.addEventListener('click',function(e){var b=e.target.closest('[data-tar-ck],[data-tar-ed],[data-tar-nova],[data-tar-pri],[data-tar-para],[data-acao="tar-salvar"],[data-acao="tar-apagar"]');if(!b)return;var v;
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-tar-ck],[data-tar-ed],[data-tar-nova],[data-tar-pri],[data-tar-para],[data-tar-av],[data-acao="tar-salvar"],[data-acao="tar-apagar"]');if(!b)return;var v;
     if(b.hasAttribute('data-tar-ck')){marcarTarefa(b);return}
     if((v=b.getAttribute('data-tar-ed'))){var t=tarPorId(v);if(t&&!t.feita_em)formTarefa(t);else if(t){var ck=b.parentNode.querySelector('[data-tar-ck]');if(ck)marcarTarefa(ck)}return}
     if(b.hasAttribute('data-tar-nova')){formTarefa(null);return}
     if((v=b.getAttribute('data-tar-pri'))&&tarForm){tarForm.pri=+v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c===b)});return}
     if((v=b.getAttribute('data-tar-para'))!==null&&tarForm){tarForm.modo=v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c===b)});var di=$('tarData');di.hidden=v!=='outra';if(v==='outra'&&!di.value)try{di.showPicker()}catch(x){di.focus()}return}
+    if((v=b.getAttribute('data-tar-av'))!==null&&tarForm){tarForm.avisar=v==='1';[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c===b)});$('tarAv').hidden=$('tarAvN').hidden=!tarForm.avisar;if(tarForm.avisar)tarAvPadrao();return}
     if(b.getAttribute('data-acao')==='tar-salvar'){salvarTarefa(b);return}
     if(b.getAttribute('data-acao')==='tar-apagar'&&tarForm&&tarForm.t){var id=tarForm.t.id;fecharEnvio();tarApagar(id,false)}});
 
@@ -2422,23 +2545,25 @@
     if(abaAtual==='estoque')carregarEstoque();
     if(abaAtual==='supervisao'||abaAtual==='estoque'||!sup.em||Date.now()-sup.em>300000)carregarSup();
     if(vids===undefined)carregarVideos();
+    if(abaAtual==='servicos'||!kits.em||Date.now()-kits.em>300000)carregarKits();
     carregarTarefas();
   }
   document.addEventListener('click',function(e){
-    var b=e.target.closest('[data-cx-novo],[data-cx-pend],[data-cx-item],[data-cx-mes],[data-cx-todos],[data-cx-cat],[data-cx-forma],[data-est-novo],[data-est-ent],[data-est-sai],[data-est-det],[data-es-un],[data-es-mot],[data-es-lote],[data-es-corrigir],[data-fi-proc],[data-fi-con],[data-vid],[data-vid-mais]');
+    var b=e.target.closest('[data-cx-novo],[data-cx-pend],[data-cx-item],[data-cx-mes],[data-cx-todos],[data-cx-cat],[data-cx-forma],[data-est-novo],[data-est-ent],[data-est-sai],[data-est-det],[data-es-vence],[data-es-un],[data-es-mot],[data-es-lote],[data-es-corrigir],[data-fi-proc],[data-fi-con],[data-vid],[data-vid-mais]');
     if(b){var v;
       if((v=b.getAttribute('data-cx-novo'))){formCaixa({tipo:v,data:hojeSP(),categoria:null});return}
       if((v=b.getAttribute('data-cx-pend'))){var p=((cx.dados&&cx.dados.pendentes)||[]).filter(function(x){return x.id===v})[0];
-        if(p)formCaixa({tipo:'entrada',horario:p.id,data:p.data,descricao:servRot(p)+' · '+(p.nome||'Cliente'),valor:p.valor,categoria:'Atendimento'});return}
+        if(p)formCaixa({tipo:'entrada',horario:p.id,r:{id:p.id,servico:p.servico,profissional:p.profissional||minhaProf(),nome:p.nome},data:p.data,descricao:servRot(p)+' · '+(p.nome||'Cliente'),valor:p.valor,categoria:'Atendimento'});return}
       if((v=b.getAttribute('data-cx-item'))){abrirCxItem(v);return}
       if((v=b.getAttribute('data-cx-mes'))){if(!cx.mes)return;var nm=somaMeses(cx.mes,+v);if(nm.slice(0,7)>hojeSP().slice(0,7))return;cx.mes=nm;carregarCaixa();return}
       if(b.hasAttribute('data-cx-todos')){cx.todosPend=true;desenharCaixa();return}
       if((v=b.getAttribute('data-cx-cat'))!==null&&cxForm){cxForm.categoria=cxForm.categoria===v?null:v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c.getAttribute('data-cx-cat')===cxForm.categoria)});return}
-      if((v=b.getAttribute('data-cx-forma'))!==null&&cxForm){cxForm.forma=cxForm.forma===v?null:v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c.getAttribute('data-cx-forma')===cxForm.forma)});return}
+      if((v=b.getAttribute('data-cx-forma'))!==null&&cxForm){if($('fzBaixa'))cxForm.baixa=$('fzBaixa').checked;cxForm.forma=cxForm.forma===v?null:v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c.getAttribute('data-cx-forma')===cxForm.forma)});return}
       if(b.hasAttribute('data-est-novo')){formProduto(null);return}
       if((v=b.getAttribute('data-est-ent'))){formEntrada(v);return}
       if((v=b.getAttribute('data-est-sai'))){formSaida(v);return}
       if((v=b.getAttribute('data-est-det'))){abrirDetalhes(v);return}
+      if((v=b.getAttribute('data-es-vence'))!==null&&estForm){estForm.vence=v==='1';[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c===b)});$('esVenceN').textContent=estForm.vence?VENCE_SIM:VENCE_NAO;return}
       if((v=b.getAttribute('data-es-un'))!==null&&estForm){estForm.unidade=v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c.getAttribute('data-es-un')===v)});return}
       if((v=b.getAttribute('data-es-mot'))!==null&&estForm){estForm.motivo=v;$('esMot').value=v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c.getAttribute('data-es-mot')===v)});avisoVenc();return}
       if((v=b.getAttribute('data-es-lote'))&&estForm){estForm.lote=v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c.getAttribute('data-es-lote')===v)});avisoVenc();return}

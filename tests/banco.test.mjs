@@ -979,6 +979,102 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
     ok((await r1(BIA, `select public.tarefa_feita($1, true) j`, [t1.id])).r === 'sem_acesso' && (await tsal(BIA, t1.id, 'x', 1, null)).r === 'sem_acesso' && (await r1(SANDRA, `select public.tarefa_apagar($1) j`, [t1.id])).r === 'sem_acesso', 'tarefas: ninguém mexe nas tarefas de outra pessoa');
     ok(!!(await tentaQ(null, `select public.tarefas_lista()`)).erro && (await comoQ('outra@pessoa.com', `select public.tarefas_lista() j`))[0].j === null && !!(await tentaQ(EMAIL_ADMIN, `select * from tarefas`)).erro, 'tarefas: visitante e outra conta não veem nada, e a tabela não abre direto');
 
+
+    // aviso das tarefas no celular (ntfy), na hora que ela escolher
+    const tsalA = (email, id, txt, pr, para, aviso) => r1(email, `select public.tarefa_salvar($1, $2, $3, $4::date, $5::timestamp) j`, [id, txt, pr, para, aviso]);
+    const agoraSP = async (min) => (await nq(`select to_char(public.agora_sp() + ($1 || ' minutes')::interval, 'YYYY-MM-DD"T"HH24:MI') t`, [String(min)]))[0].t;
+    const avisar = async () => (await nq(`select public.avisar_tarefas() n`))[0].n;
+    const topA = (await nq(`select ntfy_topico t from profissionais where id = 'amanda'`))[0].t;
+    ok((await tsalA(EMAIL_ADMIN, null, 'x', 2, null, await agoraSP(-30))).r === 'aviso' && (await tsalA(EMAIL_ADMIN, null, 'x', 2, null, await agoraSP(60 * 24 * 800))).r === 'aviso', 'tarefas: aviso no passado (ou longe demais) é recusado');
+    const av30 = await agoraSP(30);
+    const ta = await tsalA(EMAIL_ADMIN, null, 'Ligar para a Carla 11 98765-4321', 1, hoje, av30);
+    tl = await tlis(EMAIL_ADMIN);
+    const tA = tl.pendentes.find((t) => t.id === ta.id);
+    ok(ta.r === 'ok' && tA.aviso === av30 && tA.avisado === false && tl.celular === true, 'tarefas: guarda o dia e a hora do aviso (horário de Brasília) e sabe que o celular dela está ligado');
+    ok(await avisar() === 0, 'tarefas: antes da hora, nenhum aviso sai');
+    await nq(`update tarefas set avisar_em = date_trunc('minute', now()) - interval '1 minute' where id = $1`, [ta.id]);
+    ok(await avisar() === 1, 'tarefas: na hora marcada, o aviso sai');
+    const avB = (await nq(`select body from net.enviados order by id desc limit 1`))[0].body;
+    ok(avB.title === 'Tarefa urgente' && avB.priority === 5 && avB.message === 'Ligar para a Carla (número)' && avB.topic === topA, 'tarefas: o aviso chega no celular dela, urgente, com o texto da tarefa e sem o número de telefone');
+    ok(await avisar() === 0 && (await tlis(EMAIL_ADMIN)).pendentes.find((t) => t.id === ta.id).avisado === true, 'tarefas: cada aviso sai uma vez só');
+    const avJa = (await tlis(EMAIL_ADMIN)).pendentes.find((t) => t.id === ta.id).aviso;
+    ok((await tsalA(EMAIL_ADMIN, ta.id, 'Ligar para a Carla hoje', 1, hoje, avJa)).r === 'ok' && (await tlis(EMAIL_ADMIN)).pendentes.find((t) => t.id === ta.id).avisado === true, 'tarefas: mudar só o texto de uma tarefa já avisada funciona (e não avisa de novo)');
+    const av90 = await agoraSP(90);
+    ok((await tsalA(EMAIL_ADMIN, ta.id, 'Ligar para a Carla hoje', 1, hoje, av90)).r === 'ok' && (await tlis(EMAIL_ADMIN)).pendentes.find((t) => t.id === ta.id).avisado === false, 'tarefas: mudou o horário do aviso, ele vale de novo');
+    await nq(`update tarefas set avisar_em = date_trunc('minute', now()) - interval '1 minute' where id = $1`, [ta.id]);
+    await r1(EMAIL_ADMIN, `select public.tarefa_feita($1, true) j`, [ta.id]);
+    const avFeita = await avisar();
+    await r1(EMAIL_ADMIN, `select public.tarefa_feita($1, false) j`, [ta.id]);
+    await nq(`update tarefas set avisar_em = now() - interval '7 hours' where id = $1`, [ta.id]);
+    ok(avFeita === 0 && await avisar() === 0, 'tarefas: tarefa feita não avisa, nem aviso com mais de 6 horas de atraso');
+    const jobT = (await nq(`select schedule, command from cron.job where jobname = 'amanda-avisar-tarefas'`))[0];
+    ok(jobT && jobT.schedule === '* * * * *' && /avisar_tarefas/.test(jobT.command) && (await nq(`select count(*)::int n from cron.job where jobname = 'amanda-limpa-registro'`))[0].n === 1, 'tarefas: o banco confere os avisos a cada minuto (e limpa o registro disso uma vez por dia)');
+    ok((await comoQ(EMAIL_ADMIN, `select public.enviar_resumo_agora() r`))[0].r === 'enviado', 'resumo das 6h: com tarefas para hoje, o resumo vai');
+    const rsT = (await nq(`select body from net.enviados order by id desc limit 1`))[0].body.message;
+    ok(/Tarefas para hoje:\n• Ligar para o fornecedor \(urgente\)\n• Ligar para a Carla hoje \(urgente\)$/.test(rsT) && !/Pagar a conta|Organizar|Comprar algodão/.test(rsT), 'resumo das 6h: traz as tarefas de hoje e as urgentes, as mais importantes primeiro (e não as que ficam para depois)');
+    ok(!!(await tentaQ(EMAIL_ADMIN, `select public.avisar_tarefas()`)).erro && !!(await tentaQ(null, `select public.avisar_tarefas()`)).erro, 'tarefas: ninguém dispara os avisos pelo painel ou pelo site');
+
+    // produto sem validade (luva, algodão): só a quantidade, sem lote nem validade
+    const prodV = (email, id, nome, un, min, vence) => r1(email, `select public.produto_salvar($1, $2, $3, $4, null, $5) j`, [id, nome, un, min, vence]);
+    const entradaC = (email, pid, lote, val, qtd, data, mot, custo) => r1(email, `select public.estoque_entrada($1, $2, $3::date, $4, $5::date, $6, $7) j`, [pid, lote, val, qtd, data, mot, custo]);
+    const saiA = (email, pid, qtd, data, mot) => r1(email, `select public.estoque_saida_auto($1, $2, $3::date, $4) j`, [pid, qtd, data, mot]);
+    const estP = async (id) => (await r1(EMAIL_ADMIN, `select public.estoque_lista() j`)).produtos.find((p) => p.id === id);
+    const pLuva = await prodV(EMAIL_ADMIN, null, 'Luvas', 'par', 10, false);
+    const eL = await entradaC(EMAIL_ADMIN, pLuva.id, null, null, 50, hoje, 'Compra', 25);
+    let luv = await estP(pLuva.id);
+    ok(pLuva.r === 'ok' && eL.r === 'ok' && luv.vence === false && Number(luv.total) === 50 && Number(luv.custo_un) === 0.5, 'estoque: produto sem validade entra só com a quantidade, e o custo de 1 par sai do que ela pagou (R$ 25 por 50 = R$ 0,50)');
+    ok((await entradaC(EMAIL_ADMIN, pLuva.id, 'QUALQUER', '2020-01-01', 10, hoje, 'Compra', null)).r === 'ok' && (luv = await estP(pLuva.id)).lotes.length === 1 && luv.lotes[0].validade === null && Number(luv.total) === 60 && Number(luv.custo_un) === 0.5, 'estoque: no produto sem validade, tudo fica junto, sem data (entrada sem preço não muda o custo)');
+    const sA = await saiA(EMAIL_ADMIN, pLuva.id, 4, hoje, 'Uso em atendimento');
+    ok(sA.r === 'ok' && sA.auds.length === 1 && Number((await estP(pLuva.id)).total) === 56, 'estoque: saída sem escolher lote');
+    ok((await saiA(EMAIL_ADMIN, pLuva.id, 100, hoje, 'Uso em atendimento')).r === 'sem_saldo' && (await saiA(BIA, pLuva.id, 1, hoje, 'Uso')).r === 'sem_acesso', 'estoque: a saída sem lote também nunca passa do que tem, e a parceira não mexe');
+    const svL = await r1(EMAIL_ADMIN, `select public.supervisao() j`);
+    ok(!svL.some((a) => a.tipo === 'sem_validade') && !svL.some((a) => /geral/.test(a.item)), 'supervisão: produto sem validade não vira alerta de "lote sem validade"');
+    ok((await prodV(EMAIL_ADMIN, pLuva.id, 'Luvas', 'par', 10, true)).r === 'sem_validade' && (await estP(pLuva.id)).vence === false, 'estoque: só passa a controlar a validade quando não há estoque sem data');
+
+    // material de cada procedimento e "Finalizar atendimento"
+    const kitS = (email, sv, itens) => r1(email, `select public.kit_salvar($1, $2::jsonb) j`, [sv, JSON.stringify(itens)]);
+    const pMasc = await prodV(EMAIL_ADMIN, null, 'Máscara de argila', 'sachê', 0, true);
+    await entradaC(EMAIL_ADMIN, pMasc.id, 'MC-1', await dmais(200), 3, hoje, 'Compra', 36);
+    await entradaC(EMAIL_ADMIN, pMasc.id, 'MC-0', await dmais(-5), 2, hoje, 'Compra', null);
+    const pOleo = await prod(BIA, null, 'Óleo da Bia', 'frasco', 0);
+    ok((await kitS(EMAIL_ADMIN, 'limpeza', [{ produto: pLuva.id, quantidade: 2 }, { produto: pMasc.id, quantidade: 1 }])).r === 'ok', 'material: a Amanda diz o que usa na limpeza de pele (2 pares de luvas e 1 máscara)');
+    ok((await kitS(EMAIL_ADMIN, 'limpeza', [{ produto: pLuva.id, quantidade: 0 }])).r === 'dados' && (await kitS(EMAIL_ADMIN, 'limpeza', [{ produto: 'x', quantidade: 1 }])).r === 'dados'
+       && (await kitS(EMAIL_ADMIN, 'limpeza', [{ produto: pLuva.id, quantidade: 1 }, { produto: pLuva.id, quantidade: 2 }])).r === 'dados'
+       && (await kitS(EMAIL_ADMIN, 'limpeza', [{ produto: pOleo.id, quantidade: 1 }])).r === 'dados', 'material: quantidade zero, produto que não existe, repetido ou de outra profissional são recusados');
+    ok((await kitS(BIA, 'limpeza', [])).r === 'sem_acesso' && (await r1(BIA, `select public.kits_lista('amanda') j`)).every((k) => k.profissional === 'bia'), 'material: a parceira não vê nem mexe no material da Amanda');
+    const kLimp = (await r1(EMAIL_ADMIN, `select public.kits_lista('amanda') j`)).find((k) => k.servico === 'limpeza');
+    ok(kLimp && kLimp.itens.length === 2 && Number(kLimp.itens.find((i) => i.nome === 'Luvas').custo_un) === 0.5 && Number(kLimp.itens.find((i) => i.nome === 'Máscara de argila').custo_un) === 12, 'material: a lista diz quanto custa cada item (luva R$ 0,50, máscara R$ 12)');
+    await nq(`alter table horarios disable trigger trg_horario_passado`);
+    await nq(`insert into horarios (data, hora, status, nome, telefone, servico, profissional, pedido_em, valor) values
+      ((public.agora_sp())::date - 1, '14:00', 'confirmado', 'Fina Lizada', '11955550111', 'Limpeza de pele', 'amanda', now(), 75),
+      ((public.agora_sp())::date - 1, '15:00', 'confirmado', 'Gabi Faltou Mascara', '11955550112', 'Limpeza de pele', 'amanda', now(), 75),
+      ((public.agora_sp())::date - 1, '16:00', 'confirmado', 'Hana Outra', '11955550113', 'Limpeza de pele', 'amanda', now(), 75)`);
+    await nq(`alter table horarios enable trigger trg_horario_passado`);
+    const hid = async (n) => (await nq(`select id from horarios where nome = $1`, [n]))[0].id;
+    const hF = await hid('Fina Lizada'), hG = await hid('Gabi Faltou Mascara'), hH = await hid('Hana Outra');
+    const fin = (email, h, valor, forma, obs, baixa) => r1(email, `select public.finalizar_atendimento($1, $2, $3, $4, $5) j`, [h, valor, forma, obs, baixa]);
+    const fz1 = await fin(EMAIL_ADMIN, hF, 75, 'pix', 'Pele sensível', true);
+    ok(fz1.r === 'ok' && fz1.baixas.length === 2 && fz1.faltou.length === 0 && Number(fz1.material) === 13 && fz1.auds.length === 3, 'finalizar: lança no caixa e dá baixa do material de uma vez (material R$ 13: 2 pares de luvas e 1 máscara)');
+    const cxF = (await nq(`select * from caixa where horario_id = $1`, [hF]))[0];
+    ok(cxF && Number(cxF.valor) === 75 && cxF.forma === 'pix' && cxF.obs === 'Pele sensível' && cxF.categoria === 'Atendimento' && cxF.descricao === 'Limpeza de pele · Fina Lizada', 'finalizar: a entrada no caixa leva o valor, a forma de pagamento e a observação');
+    const mF = await nq(`select m.quantidade, l.codigo, m.motivo from estoque_mov m join lotes l on l.id = m.lote_id where m.horario_id = $1`, [hF]);
+    ok(mF.length === 2 && mF.some((m) => m.codigo === 'MC-1') && !mF.some((m) => m.codigo === 'MC-0') && mF.every((m) => m.motivo === 'Uso em atendimento (Limpeza de pele)'), 'finalizar: a máscara sai do lote dentro da validade, nunca do vencido');
+    ok((await fin(EMAIL_ADMIN, hF, 75, 'pix', null, true)).r === 'duplicado' && (await nq(`select count(*)::int n from estoque_mov where horario_id = $1`, [hF]))[0].n === 2, 'finalizar: o mesmo atendimento não é finalizado duas vezes (nem baixa o material de novo)');
+    await kitS(EMAIL_ADMIN, 'limpeza', [{ produto: pLuva.id, quantidade: 2 }, { produto: pMasc.id, quantidade: 5 }]);
+    const luvAntes = Number((await estP(pLuva.id)).total), mascAntes = Number((await estP(pMasc.id)).total);
+    const fz2 = await fin(EMAIL_ADMIN, hG, 80, 'dinheiro', null, true);
+    ok(fz2.r === 'ok' && fz2.baixas.length === 1 && fz2.faltou.length === 1 && fz2.faltou[0].nome === 'Máscara de argila' && Number(fz2.faltou[0].tem) === 2 && Number((await estP(pMasc.id)).total) === mascAntes && (await nq(`select count(*)::int n from lotes where quantidade < 0`))[0].n === 0, 'finalizar: o que não tem no estoque (ou só tem vencido) não é baixado, o estoque nunca fica negativo e ela fica sabendo');
+    const dz = [];
+    for (const a of [...fz2.auds].reverse()) dz.push((await r1(EMAIL_ADMIN, `select public.desfazer($1) j`, [a])).r);
+    ok(dz.length === 2 && dz.every((r) => r === 'ok') && !(await nq(`select 1 from caixa where horario_id = $1 and apagado_em is null`, [hG])).length && Number((await estP(pLuva.id)).total) === luvAntes, 'finalizar: o "Desfazer" tira do caixa e devolve o material ao estoque');
+    const fz3 = await fin(EMAIL_ADMIN, hG, 80, 'dinheiro', null, false);
+    ok(fz3.r === 'ok' && fz3.baixas.length === 0 && fz3.material === null && Number((await estP(pLuva.id)).total) === luvAntes, 'finalizar: dá para lançar só no caixa, sem baixar o material');
+    await kitS(EMAIL_ADMIN, 'limpeza', [{ produto: pLuva.id, quantidade: 2 }, { produto: pMasc.id, quantidade: 1 }]);
+    const fz4 = await fin(EMAIL_ADMIN, hH, 75, 'credito', null, true);
+    const svF = await r1(EMAIL_ADMIN, `select public.supervisao() j`);
+    ok(fz4.r === 'ok' && fz4.baixas.length === 2 && !svF.some((a) => a.tipo === 'duplicado' && /Luvas|argila/.test(a.item)), 'supervisão: dois atendimentos no mesmo dia com o mesmo material não parecem lançamento repetido');
+    ok((await fin(BIA, hH, 75, 'pix', null, true)).r === 'sem_acesso' && !!(await tentaQ(null, `select public.finalizar_atendimento(null, 1)`)).erro && !!(await tentaQ(EMAIL_ADMIN, `select * from kits`)).erro && !!(await tentaQ(null, `select public.kits_lista()`)).erro, 'finalizar: a parceira não finaliza atendimento da Amanda, o site não consegue chamar e a tabela do material não abre direto');
+
     // ideias de vídeo
     const vids = await r1(EMAIL_ADMIN, `select public.videos_ideias() j`);
     ok(vids.length === 12 && vids.every((v) => v.tema && v.porque && v.roteiro.length >= 3 && v.angulo && v.luz && v.som && v.duracao && v.comeco), 'vídeos: 12 ideias, cada uma com tema, por quê, roteiro, ângulo, luz, som, duração e começo');
@@ -992,7 +1088,8 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
   ok((await comoQ(BIA, `select profissional from horarios`)).every((r) => r.profissional === 'bia'), 'e as regras de acesso continuam valendo');
   ok((await nq(`select count(*)::int n from retornos`))[0].n === 3 && (await nq(`select count(*)::int n from retornos where mensagem is not null`))[0].n === 1, 'rodar a atualização de novo mantém os retornos (e as mensagens)');
   ok((await nq(`select count(*)::int n from caixa`))[0].n >= 7 && (await nq(`select sum(quantidade)::numeric q from lotes l join produtos p on p.id = l.produto_id where p.nome = 'Algodão'`))[0].q == 1 && (await nq(`select nascimento::text n from clientes where chave = '11955550101'`))[0].n === '1992-03-14' && (await nq(`select count(*)::int n from auditoria`))[0].n > 5 && (await nq(`select count(*)::int n from videos_ideias`))[0].n === 12, 'rodar a atualização de novo mantém o caixa, o estoque, as fichas, o histórico e as ideias de vídeo');
-  ok((await nq(`select count(*)::int n from tarefas`))[0].n === 5, 'rodar a atualização de novo mantém as tarefas');
+  ok((await nq(`select count(*)::int n from tarefas`))[0].n === 6 && (await nq(`select count(*)::int n from tarefas where avisar_em is not null`))[0].n === 1, 'rodar a atualização de novo mantém as tarefas (e os avisos)');
+  ok((await nq(`select count(*)::int n from kits`))[0].n === 2 && (await nq(`select vence from produtos where nome = 'Luvas'`))[0].vence === false && (await nq(`select count(*)::int n from estoque_mov where custo is not null`))[0].n === 2, 'rodar a atualização de novo mantém o material de cada procedimento, os produtos sem validade e os custos');
   ok((await nq(`select count(*)::int n from sugestoes`))[0].n === 22 && (await nq(`select email from desenvolvedor`))[0].email === 'kevin@teste.com', 'rodar a atualização de novo mantém as sugestões e o e-mail do Kevin');
 }
 

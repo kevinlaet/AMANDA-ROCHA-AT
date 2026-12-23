@@ -1020,6 +1020,8 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   ok(await M.locator('#bancoVelho').isHidden(), 'com o banco atualizado, não aparece aviso de atualização');
   await aba(M, 'mais');
   ok((await M.locator('[data-aba="mais"] .lista [data-ir]:visible').count()) === 13, 'Mais tem 13 páginas: Tarefas, Seus números, Clientes, Perfil das clientes, Caixa, Estoque, Supervisão, Serviços, Profissionais (para sócias), Histórico, Segurança, Como funciona e Minha conta');
+  ok((await M.evaluate(() => [...document.querySelectorAll('[data-aba="mais"] .mais-g')].map((g) => g.textContent + ': ' + [...g.nextElementSibling.querySelectorAll('[data-ir]')].map((b) => b.getAttribute('data-ir')).join(',')).join(' | '))) ===
+    'Dia a dia: tarefas,clientes,caixa | Meu negócio: numeros,estoque,perfil,supervisao | Ajustes: servicos,profissionais,historico,seguranca,ajuda,conta', 'o Mais vem separado em 3 grupos: Dia a dia, Meu negócio e Ajustes');
   ok(await M.locator('#nMais').isVisible(), 'o botão Mais avisa que há alertas novos (logins de outros aparelhos nos testes)');
 
   // clientes
@@ -1592,13 +1594,15 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   ok(/Eva Souza/.test(pend) && /Duda Lima/.test(pend) && /Gabi Rocha/.test(pend) && !/Fabi/.test(pend), 'caixa: os atendimentos feitos aparecem em "para lançar"; quem não veio fica de fora');
   await N.locator('#cxRes .cx-pend li', { hasText: 'Eva Souza' }).locator('[data-cx-pend]').click();
   await N.waitForSelector('#envio:not([hidden]) #cxValor');
-  ok((await N.inputValue('#cxValor')) === '75' && (await N.inputValue('#cxData')) === '2026-12-22' && /Limpeza de pele · Eva Souza/.test(await N.locator('#envio').innerText()) && !(await N.locator('#cxDesc').count()), 'caixa: o atendimento vem pronto (nome, procedimento, data e valor), sem digitar de novo');
+  const fzEva = await N.locator('#envio').innerText();
+  ok((await N.inputValue('#cxValor')) === '75' && /Finalizar atendimento/.test(fzEva) && /Limpeza de pele · Eva Souza · hoje, 22\/12/.test(fzEva) && !(await N.locator('#cxDesc').count()) && !(await N.locator('#cxData').count()), 'caixa: o atendimento vem pronto para finalizar (nome, procedimento, dia e valor), sem digitar de novo');
+  ok(/Para o material sair do estoque sozinho, diga o que você usa em Mais › Serviços e preços/.test(fzEva) && !(await N.locator('#fzBaixa').count()), 'finalizar: sem material cadastrado para o serviço, só uma dica discreta de onde cadastrar');
   await N.click('[data-cx-forma="pix"]');
   await N.fill('#cxObs', 'Pagou metade no Pix e metade em dinheiro');
   await N.click('[data-acao="cx-salvar"]');
   await N.waitForSelector('#toast:not([hidden]) [data-desf-rapido]');
-  ok(true, 'caixa: o aviso de "Entrada salva" tem o botão Desfazer');
-  await avisou(/Entrada salva/);
+  ok(true, 'caixa: o aviso de "Atendimento finalizado" tem o botão Desfazer');
+  await avisou(/Atendimento finalizado: R\$ 75 no caixa\./);
   const cxEva = (await nq(`select * from caixa where horario_id = $1`, [await idDe('Eva Souza')]))[0];
   ok(cxEva && cxEva.tipo === 'entrada' && +cxEva.valor === 75 && cxEva.forma === 'pix' && cxEva.categoria === 'Atendimento' && cxEva.obs === 'Pagou metade no Pix e metade em dinheiro', 'caixa: a entrada do atendimento fica salva (R$ 75, Pix) com a observação');
   await N.waitForFunction(() => /Pagou metade no Pix/.test(document.querySelector('#cxRes .cx-lista')?.innerText || ''));
@@ -1650,11 +1654,12 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await aba(N, 'agenda');
   await N.click(`#agenda [data-abrir="${await idDe('Gabi Rocha')}"]`);
   await N.waitForSelector('#sheet:not([hidden]) [data-a="caixa-lancar"]');
+  const btFz = await N.locator('#sheet [data-a="caixa-lancar"]').innerText();
   await N.click('[data-a="caixa-lancar"]');
   await N.waitForSelector('#envio:not([hidden]) #cxValor');
-  ok((await N.inputValue('#cxValor')) === '55', 'caixa: na agenda, o atendimento que já aconteceu tem "Lançar no caixa", com o valor pronto');
+  ok((await N.inputValue('#cxValor')) === '55' && /Finalizar atendimento \(R\$ 55\)/.test(btFz), 'caixa: na agenda, o atendimento que já aconteceu tem "Finalizar atendimento", com o valor pronto');
   await N.click('[data-cx-forma="dinheiro"]'); await N.click('[data-acao="cx-salvar"]');
-  await avisou(/Entrada salva/);
+  await avisou(/Atendimento finalizado/);
   await N.click(`#agenda [data-abrir="${await idDe('Gabi Rocha')}"]`);
   await N.waitForSelector('#sheet:not([hidden]) .cx-no');
   ok(/Já está no caixa/.test(await N.locator('#sheet').innerText()) && (await nq(`select count(*)::int n from caixa where horario_id = $1`, [await idDe('Gabi Rocha')]))[0].n === 1, 'caixa: depois de lançado, a agenda mostra "Já está no caixa" (e não lança duas vezes)');
@@ -1845,10 +1850,135 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await N.waitForFunction(() => /Ver a conta de luz/.test(document.querySelector('#tarRes')?.innerText || ''));
   ok(!(await nq(`select apagada_em from tarefas where texto = 'Ver a conta de luz'`))[0].apagada_em, 'tarefas: apagar mostra "Desfazer", e a tarefa volta');
 
+  // tarefas: aviso no celular, no dia e na hora que ela escolher
+  await N.click('#tarNova'); await N.fill('#tarTxt', 'Ligar para a Carla'); await N.click('[data-tar-para="amanha"]');
+  ok(await N.locator('#tarAv').isHidden() && (await N.getAttribute('[data-tar-av="0"]', 'aria-pressed')) === 'true', 'tarefas: o aviso no celular começa desligado');
+  await N.click('[data-tar-av="1"]');
+  ok(await N.locator('#tarAv').isVisible() && (await N.inputValue('#tarAvD')) === '2026-12-23' && (await N.inputValue('#tarAvH')) === '09:00' && /app ntfy|Mais › Segurança/.test(await N.locator('#tarAvN').innerText()), 'tarefas: ao ligar o aviso, já vem o dia da tarefa às 9h (e diz onde o aviso chega)');
+  await N.fill('#tarAvD', '2026-12-22'); await N.fill('#tarAvH', '14:00'); await N.click('[data-acao="tar-salvar"]');
+  ok(/Esse horário já passou/.test(await erroForm('tarErro')), 'tarefas: aviso num horário que já passou não é salvo');
+  await N.fill('#tarAvD', '2026-12-23'); await N.fill('#tarAvH', '10:30'); await N.click('[data-acao="tar-salvar"]');
+  await avisou(/Tarefa salva\. Aviso amanhã 10h30\./);
+  const tAv = (await nq(`select to_char(avisar_em at time zone 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI') a from tarefas where texto = 'Ligar para a Carla'`))[0];
+  ok(tAv && tAv.a === '2026-12-23 10:30', 'tarefas: o aviso fica guardado no horário de Brasília (' + (tAv && tAv.a) + ')');
+  await N.waitForFunction(() => /Ligar para a Carla[\s\S]*amanhã 10h30/.test(document.querySelector('#tarRes')?.innerText || ''));
+  ok(true, 'tarefas: a tarefa mostra o sininho com o dia e a hora do aviso');
+  await N.locator('#tarRes [data-tar-ed]', { hasText: 'Ligar para a Carla' }).click();
+  ok((await N.getAttribute('[data-tar-av="1"]', 'aria-pressed')) === 'true' && (await N.inputValue('#tarAvH')) === '10:30', 'tarefas: ao abrir de novo, o aviso aparece como foi marcado');
+  await N.click('[data-tar-av="0"]'); await N.click('[data-acao="tar-salvar"]'); await avisou(/Tarefa salva\.(?! Aviso)/);
+  ok(!(await nq(`select avisar_em from tarefas where texto = 'Ligar para a Carla'`))[0].avisar_em, 'tarefas: dá para tirar o aviso');
+
+  // estoque sem validade (luvas): só a quantidade, e quanto pagou
+  await doMais(N, 'estoque');
+  await N.click('[data-est-novo]');
+  await N.fill('#esNome', 'Luvas'); await N.click('[data-es-un="par"]'); await N.click('[data-es-vence="0"]');
+  ok(/Sem lote nem validade/.test(await N.locator('#esVenceN').innerText()), 'estoque: ao marcar "Não tem validade", explica que é só anotar quanto chegou e saiu');
+  await N.click('[data-acao="es-produto"]');
+  await N.waitForSelector('#envio:not([hidden]) #esQtd');
+  await fechaAviso();
+  ok(!(await N.locator('#esLote').count()) && !(await N.locator('#esVal').count()) && (await N.locator('#esCusto').count()) === 1, 'estoque: a entrada de um produto sem validade não pede lote nem validade');
+  await N.fill('#esQtd', '50'); await N.fill('#esCusto', 'abc'); await N.click('[data-acao="es-entrada"]');
+  ok(/só com números/.test(await erroForm('esErro')), 'estoque: valor pago com letras é recusado');
+  await N.fill('#esCusto', '25'); await N.click('[data-acao="es-entrada"]');
+  await avisou(/Entrada salva: 50 pares/);
+  const cLu = () => N.locator('#estRes .card.est', { hasText: 'Luvas' });
+  await N.waitForFunction(() => /Luvas/.test(document.querySelector('#estRes')?.innerText || ''));
+  ok(/50\s*pares/.test(await cLu().innerText()) && !/Lote|Validade/.test(await cLu().innerText()), 'estoque: o cartão das luvas mostra só a quantidade, sem lote');
+  await cLu().locator('[data-est-sai]').click();
+  ok(!(await N.locator('#envio .lotes-op').count()) && /Tem 50 pares/.test(await N.locator('#envio').innerText()), 'estoque: a saída das luvas não pede para escolher lote');
+  await N.fill('#esQtd', '60'); await N.click('[data-acao="es-saida"]');
+  ok(/Só tem 50 pares/.test(await erroForm('esErro')), 'estoque: também não deixa sair mais do que tem');
+  await N.fill('#esQtd', '4'); await N.click('[data-acao="es-saida"]');
+  await avisou(/Saída salva: 4 pares/);
+  const luv = async () => +(await nq(`select sum(l.quantidade) q from lotes l join produtos p on p.id = l.produto_id where p.nome = 'Luvas'`))[0].q;
+  ok(await luv() === 46 && (await nq(`select count(*)::int n from lotes l join produtos p on p.id = l.produto_id where p.nome = 'Luvas' and l.validade is null`))[0].n === 1, 'estoque: as luvas ficam guardadas sem validade, e a saída desconta');
+  await cLu().locator('[data-est-det]').click();
+  ok(/Custo médio\s*R\$ 0,50 por par/.test(await N.locator('#envio').innerText()) && /sem validade/.test(await N.locator('#envio').innerText()), 'estoque: os detalhes mostram o custo médio (R$ 25 por 50 = R$ 0,50 o par)');
+  await N.click('#envio [data-acao="fecharEnvio"]');
+  // o lote que vence primeiro, mas dentro da validade, vem marcado na saída
+  const pAl = (await nq(`select id from produtos where nome = 'Algodão'`))[0].id;
+  await comoAmanda(`select public.estoque_entrada($1, 'AL-2', '2027-08-01', 4, '2026-12-22', 'Compra', 20)`, [pAl]);
+  await nb.db.exec(`insert into lotes (produto_id, codigo, validade, quantidade) select id, 'AL-V', '2026-12-10', 1 from produtos where nome = 'Algodão'`);
+  await N.click('#bAtualizar');
+  await N.waitForFunction(() => /AL-2/.test(document.querySelector('#estRes')?.innerText || ''));
+  await N.locator('#estRes .card.est', { hasText: 'Algodão' }).locator('[data-est-sai]').click();
+  const marc = await N.locator('#envio .lote-op[aria-pressed="true"]').innerText();
+  ok(/Lote AL-1/.test(marc) && /lote dentro da validade que vence primeiro/.test(await N.locator('#envio').innerText()), 'estoque: na saída, vem marcado o lote dentro da validade que vence primeiro (nunca o vencido) — marcado: ' + marc.replace(/\s+/g, ' '));
+  await N.click('#envio [data-acao="fecharEnvio"]');
+  await nb.db.exec(`delete from lotes where codigo = 'AL-V'`);
+
+  // material de cada atendimento (Serviços e preços)
+  await doMais(N, 'servicos');
+  await N.waitForSelector('[data-kit="limpeza"]');
+  ok(/Dizer o material que usa/.test(await N.locator('[data-kit="limpeza"]').innerText()), 'material: cada serviço tem "Dizer o material que usa"');
+  await N.click('[data-kit="limpeza"]');
+  const idLu = (await nq(`select id from produtos where nome = 'Luvas'`))[0].id;
+  await N.waitForSelector(`#kq-${idLu}`);
+  ok((await N.locator('#envio .kit-it').count()) === 3 && /R\$ 0,50 por par/.test(await N.locator('#envio').innerText()), 'material: aparecem os materiais do estoque, com o custo de cada um');
+  await N.fill(`#kq-${idLu}`, '2'); await N.fill(`#kq-${pAl}`, '0,5');
+  ok((await N.locator(`#kq-${pAl} ~ .kit-un`).innerText()) === 'pacote' && (await N.locator(`#kq-${idLu} ~ .kit-un`).innerText()) === 'pares', 'material: a unidade acompanha o número (0,5 pacote, 2 pares)');
+  const kt = await N.locator('#kitTot').innerText();
+  const durL = +(await nq(`select duracao from servicos where id = 'limpeza'`))[0].duracao;
+  const porHora = String(Math.round(71.5 / (durL / 60)));
+  ok(/Material por atendimento\s*R\$ 3,50/.test(kt) && /Sobra dos R\$ 75\s*R\$ 71,50/.test(kt) && kt.includes('Por hora de trabalho') && kt.includes('≈ R$ ' + porHora), 'material: mostra na hora quanto custa (R$ 3,50), quanto sobra dos R$ 75 (R$ 71,50) e por hora (≈ R$ ' + porHora + ', ' + durL + ' min) — ' + kt.replace(/\s+/g, ' '));
+  await N.fill(`#kq-${pAl}`, 'meio'); await N.click('[data-acao="kit-salvar"]');
+  ok(/só números/.test(await erroForm('kitErro')), 'material: quantidade escrita com letras é recusada');
+  await N.fill(`#kq-${pAl}`, '0,5'); await N.click('[data-acao="kit-salvar"]');
+  await avisou(/Material salvo/);
+  await N.waitForFunction(() => /Material de cada atendimento/.test(document.querySelector('[data-kit="limpeza"]')?.textContent || ''));
+  const kl = await N.locator('[data-kit="limpeza"]').textContent();
+  ok(/Algodão e Luvas/.test(kl) && /sobra\s*R\$ 71,50/.test(kl) && kl.includes('≈ R$ ' + porHora + ' por hora') && (await nq(`select count(*)::int n from kits where servico = 'limpeza'`))[0].n === 2, 'material: o serviço mostra o material e quanto sobra — ' + kl.replace(/\s+/g, ' '));
+
+  // finalizar atendimento: caixa + baixa do material de uma vez, com desfazer
+  await nb.db.exec(`alter table horarios disable trigger trg_horario_passado`);
+  await nb.db.exec(`insert into horarios (data, hora, status, nome, telefone, servico, pedido_em, valor) values
+    ('2026-12-19', '16:00', 'confirmado', 'Iara Final', '11944445555', 'Limpeza de pele', now(), 75),
+    ('2026-12-21', '10:00', 'confirmado', 'Jana Falta', '11955556666', 'Limpeza de pele', now(), 75)`);
+  await nb.db.exec(`alter table horarios enable trigger trg_horario_passado`);
+  await doMais(N, 'caixa');
+  await N.waitForFunction(() => /Iara Final/.test(document.querySelector('#cxRes .cx-pend')?.innerText || ''));
+  ok(/Atendimentos para finalizar/.test(await N.locator('#cxRes').innerText()), 'caixa: a lista se chama "Atendimentos para finalizar"');
+  await N.locator('#cxRes .cx-pend li', { hasText: 'Iara Final' }).locator('[data-cx-pend]').click();
+  await N.waitForSelector('#envio:not([hidden]) #fzBaixa');
+  const fz = await N.locator('#envio .fz-mat').innerText();
+  ok(await N.isChecked('#fzBaixa') && /0,5 pacote de algodão/.test(fz) && /2 pares de luvas/.test(fz) && /Material ≈ R\$ 3,50/.test(fz) && /Sobra ≈ R\$ 71,50/.test(fz), 'finalizar: já vem marcado "Dar baixa do material de sempre", com a lista e quanto sobra — ' + fz.replace(/\s+/g, ' '));
+  await N.fill('#cxValor', '70');
+  ok(/Sobra ≈ R\$ 66,50/.test(await N.locator('#fzConta').innerText()), 'finalizar: mudou o valor, a sobra acompanha');
+  await N.click('[data-cx-forma="pix"]'); await N.click('[data-acao="cx-salvar"]');
+  await N.waitForSelector('#toast:not([hidden]) [data-desf-rapido]');
+  ok(/Atendimento finalizado: R\$ 70 no caixa e o material saiu do estoque\./.test(await N.locator('#toast').innerText()), 'finalizar: um toque lança no caixa e dá baixa do material');
+  const hIara = await idDe('Iara Final');
+  const cxI = (await nq(`select * from caixa where horario_id = $1 and apagado_em is null`, [hIara]))[0];
+  const movI = await nq(`select m.quantidade, l.codigo, m.motivo from estoque_mov m join lotes l on l.id = m.lote_id where m.horario_id = $1`, [hIara]);
+  ok(cxI && +cxI.valor === 70 && cxI.forma === 'pix' && await luv() === 44 && movI.length === 2 && movI.some((m) => m.codigo === 'AL-1' && +m.quantidade === 0.5) && movI.every((m) => m.motivo === 'Uso em atendimento (Limpeza de pele)'), 'finalizar: R$ 70 no caixa; saíram 2 pares de luvas e 0,5 pacote do lote de algodão que vence primeiro');
+  await N.click('#toast [data-desf-rapido]');
+  await avisou(/Pronto, desfeito/);
+  ok(!(await nq(`select 1 from caixa where horario_id = $1 and apagado_em is null`, [hIara])).length && await luv() === 46 && +(await nq(`select quantidade from lotes where codigo = 'AL-1'`))[0].quantidade === 1, 'finalizar: o "Desfazer" tira do caixa e devolve o material ao estoque');
+  await N.waitForFunction(() => /Iara Final/.test(document.querySelector('#cxRes .cx-pend')?.innerText || ''));
+  await N.locator('#cxRes .cx-pend li', { hasText: 'Iara Final' }).locator('[data-cx-pend]').click();
+  await N.waitForSelector('#envio:not([hidden]) #fzBaixa');
+  await N.uncheck('#fzBaixa'); await N.click('[data-cx-forma="dinheiro"]'); await N.click('[data-acao="cx-salvar"]');
+  await avisou(/Atendimento finalizado: R\$ 75 no caixa\./);
+  ok(await luv() === 46 && (await nq(`select count(*)::int n from caixa where horario_id = $1 and apagado_em is null`, [hIara]))[0].n === 1, 'finalizar: desmarcando, só lança no caixa (o material fica)');
+  // faltou material: lança mesmo assim e avisa o que não saiu
+  await nq(`update kits set quantidade = 10 where produto_id = $1`, [pAl]);
+  await doMais(N, 'servicos');
+  await N.waitForFunction(() => /Material R\$ 51/.test(document.querySelector('[data-kit="limpeza"]')?.textContent || ''));
+  await doMais(N, 'caixa');
+  await N.waitForFunction(() => /Jana Falta/.test(document.querySelector('#cxRes .cx-pend')?.innerText || ''));
+  await N.locator('#cxRes .cx-pend li', { hasText: 'Jana Falta' }).locator('[data-cx-pend]').click();
+  await N.waitForSelector('#envio:not([hidden]) #fzBaixa');
+  ok(/10 pacotes de algodão\s*\(no estoque: 5\)/.test(await N.locator('#envio .fz-mat').innerText()) && /O que não tiver no estoque não sai/.test(await N.locator('#envio .fz-mat').innerText()), 'finalizar: antes de finalizar, já avisa o que não tem no estoque');
+  await N.click('[data-cx-forma="pix"]'); await N.click('[data-acao="cx-salvar"]');
+  await N.waitForFunction(() => /Não saiu \(faltou no estoque\)/.test(document.getElementById('envio')?.innerText || ''));
+  const fr = await N.locator('#envio').innerText();
+  ok(/Atendimento finalizado/.test(fr) && /✓ 2 pares de luvas/.test(fr) && /Algodão: precisava de 10, tem 5/.test(fr) && await luv() === 44 && +(await nq(`select sum(quantidade) q from lotes where produto_id = $1`, [pAl]))[0].q === 5, 'finalizar: faltou algodão, então só as luvas saem; ela vê o que não saiu e o estoque nunca fica negativo');
+  await N.click('#envio [data-acao="fecharEnvio"]');
+
   // tudo cabe no celular pequeno
   await N.setViewportSize({ width: 320, height: 640 });
   const largos = [];
-  for (const t of ['caixa', 'estoque', 'supervisao', 'perfil', 'clientes', 'historico', 'tarefas']) { await doMais(N, t); await N.waitForTimeout(250); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push(t); }
+  for (const t of ['caixa', 'estoque', 'supervisao', 'perfil', 'clientes', 'historico', 'tarefas', 'servicos']) { await doMais(N, t); await N.waitForTimeout(250); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push(t); }
   await doMais(N, 'historico'); await N.click('[data-hseg="alt"]'); await N.waitForSelector('#hAltLista .hrow'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('alterações');
   await N.click('[data-hseg="agenda"]');
   await aba(N, 'inicio'); await N.click('[data-vid-mais]'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('início');
@@ -1857,7 +1987,14 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   if (lancar.height > 50) largos.push('botão Lançar quebrou');
   await N.click('[data-cx-novo="entrada"]'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('lançar');
   await N.click('#envio [data-acao="fecharEnvio"]');
-  ok(!largos.length, 'caixa, estoque, supervisão, ficha, perfil, histórico de alterações, tarefas e vídeos em 320px: nada passa da tela ' + largos.join());
+  await N.locator('#cxRes [data-cx-pend]').first().click(); await N.waitForSelector('#envio:not([hidden]) #cxValor'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('finalizar');
+  await N.click('#envio [data-acao="fecharEnvio"]');
+  await doMais(N, 'servicos'); await N.click('[data-kit="limpeza"]'); await N.waitForSelector('#kitTot'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('material');
+  const kitIt = await N.locator('#envio .kit-it').first().boundingBox(); if (kitIt.width > 320) largos.push('linha do material');
+  await N.click('#envio [data-acao="fecharEnvio"]');
+  await doMais(N, 'tarefas'); await N.click('#tarNova'); await N.click('[data-tar-av="1"]'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('aviso da tarefa');
+  await N.click('#envio [data-acao="fecharEnvio"]');
+  ok(!largos.length, 'caixa, finalizar, estoque, material, supervisão, ficha, perfil, histórico de alterações, tarefas (com aviso) e vídeos em 320px: nada passa da tela ' + largos.join());
   await c.close();
 }
 
