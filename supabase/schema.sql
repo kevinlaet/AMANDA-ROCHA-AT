@@ -1897,6 +1897,8 @@ begin
   if v_socia then
     delete from public.eventos where em < now() - interval '7 days';
   end if;
+  -- acessos sem uso há 7 dias saem da lista (também roda toda semana pelo pg_cron)
+  perform public.limpar_acessos();
 
   -- aparelhos conectados (sessões de login); se o Supabase não permitir ler, segue sem a lista
   begin
@@ -4664,3 +4666,52 @@ update public.servicos
  where id = 'limpeza'
    and descricao in ('Remove impurezas, cravos e células mortas. A pele fica mais limpa, leve e com viço. Um momento de relaxamento só seu.',
                      'Limpeza profunda: Remove impurezas, cravos e células mortas. A pele fica mais limpa, leve e com viço. Um momento de relaxamento só seu.');
+
+-- ---------------------------------------------------------------------
+-- Acessos antigos (23/12/2026): cada login do dia abre uma sessão nova e a de
+-- ontem ficava pendurada em "Aparelhos conectados" (a lista não parava de
+-- crescer). Toda semana, e sempre que o painel abre: sessões sem uso há 7 dias
+-- saem (e deixam de valer), os avisos "Novo acesso ao painel" com mais de 7
+-- dias saem, e os outros alertas já vistos saem depois de 90 dias. Os alertas
+-- graves que ela ainda não viu ficam. Horários, clientes, profissionais e
+-- retornos não são tocados.
+-- ---------------------------------------------------------------------
+create or replace function public.limpar_acessos()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  n integer := 0;
+begin
+  begin
+    delete from auth.sessions x
+     where coalesce(x.updated_at, x.created_at) < now() - interval '7 days'
+       and x.id is distinct from nullif(auth.jwt() ->> 'session_id', '')::uuid;
+    get diagnostics n = row_count;
+    -- a memória dos aparelhos já vistos: só some depois que a sessão sumiu (fica sempre a mais nova)
+    delete from public.aparelhos_vistos v
+     where v.visto_em < now() - interval '30 days'
+       and not exists (select 1 from auth.sessions x where x.id = v.session_id)
+       and v.session_id <> (select w.session_id from public.aparelhos_vistos w order by w.visto_em desc limit 1);
+  exception when others then
+    n := 0;  -- se o Supabase não deixar mexer nas sessões, segue sem travar o painel
+  end;
+  delete from public.alertas a
+   where (a.tipo = 'aparelho' and a.em < now() - interval '7 days')
+      or (a.visto_em is not null and a.em < now() - interval '90 days');
+  return n;
+end;
+$$;
+revoke all on function public.limpar_acessos() from public, anon, authenticated;
+
+do $$
+begin
+  if to_regprocedure('cron.schedule(text,text,text)') is not null then
+    -- toda segunda, 3h23 de Brasília
+    execute $cmd$select cron.schedule('amanda-limpa-acessos', '23 6 * * 1', 'select public.limpar_acessos()')$cmd$;
+  end if;
+exception when others then
+  raise notice 'não consegui agendar a limpeza dos acessos: %', sqlerrm;
+end $$;

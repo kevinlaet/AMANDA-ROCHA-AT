@@ -133,9 +133,18 @@ Leia este arquivo inteiro antes de mexer em qualquer coisa. Ele guarda o context
 - **Vídeos:** cada ideia tem o destaque "Limpe a câmera antes de gravar" (pêssego, ícone de câmera) logo antes de "Ângulo e enquadramento" e "Luz".
 - **COREN:** o número saiu do rodapé do site, da página de links e das regras ("Amanda Rocha · Enfermeira" continua). Ainda aparece em: impressos (`folders/cartao-visita.html`, `folders/cartaz.html` e as imagens/PDF gerados em `folders/impressao/`, que ficam acessíveis pelo endereço do site, mas sem link), na página `profissionais/` do site do Studio La Rocha (outro repositório, não mexido) e no histórico do Git. O painel e o banco não têm o número. O questionário só pergunta o número (não mostra). **Aviso dado ao Kevin:** a Resolução COFEN 554/2017 (art. 3º) pede nome, categoria e número do COREN em anúncio de enfermagem; tirar o número pode ser o problema. Confirmar com o COREN-SP ou um advogado.
 
+## 4m. Acessos antigos do painel (23/12/2026; esperando o "pode" do Kevin)
+
+- **Pedido do Kevin:** "apagar os acessos do painel a cada 1 semana, tá uma lista gigantesca" + achar erros do mesmo tipo e sugerir melhorias.
+- **Causa:** quando as 24 h vencem, o painel tentava fechar a sessão no servidor com o token de 1 hora, que já tinha vencido (401). A sessão ficava valendo e aparecia em Mais › Segurança › "Aparelhos conectados": uma por dia, para sempre.
+- **Conserto no painel:** `fecharNoServidor(s0)` renova o token antes (se precisar) e fecha só a sessão deste aparelho (`logout?scope=local`; antes, sem `scope`, o padrão do Supabase é fechar todas).
+- **Limpeza no banco:** `limpar_acessos()` roda sempre que o painel abre (dentro de `situacao_guardiao`) e toda segunda às 3h23 de Brasília (pg_cron `amanda-limpa-acessos`, `23 6 * * 1`): apaga sessões sem uso há 7 dias (nunca a que está em uso), avisos "Novo acesso ao painel" com mais de 7 dias e outros alertas já vistos com mais de 90 dias; alerta grave não visto fica. `aparelhos_vistos` esquece sessões que já sumiram há 30 dias (fica sempre a mais nova). Se o Supabase não deixar apagar em `auth.sessions`, segue sem travar. Não toca em horários, clientes, profissionais nem retornos.
+- **Na hora (sem esperar a atualização):** Mais › Segurança › "Sair dos outros aparelhos" já limpa a lista.
+- **Sugestões dadas (esperando o Kevin):** (1) "Novo acesso ao painel" nasce a cada login do dia, até no mesmo celular, e acende o número no Mais todo dia: avisar só quando for outro aparelho; (2) Supervisão: "lançamento repetido" e "saída de lote vencido" não têm prazo e não somem nem quando estava certo: botão "Já conferi" ou só os últimos 30 dias; a dica do repetido manda "lançar o contrário", mas isso não tira o aviso (o "Desfazer" tira); (3) a lista de aparelhos poderia juntar o mesmo celular numa linha só.
+
 ## 5. Como trabalhar (checklist antes de entregar)
 
-1. `cd tests && npm ci && npx playwright install chromium` (uma vez), depois `npm test` (banco com PGlite + ponta a ponta com Playwright). **Todos devem passar** antes de qualquer push (em 23/12/2026: 556 checagens no site e 510 no banco).
+1. `cd tests && npm ci && npx playwright install chromium` (uma vez), depois `npm test` (banco com PGlite + ponta a ponta com Playwright). **Todos devem passar** antes de qualquer push (em 23/12/2026: 557 checagens no site e 519 no banco).
 2. Mudou layout? Rode a varredura de tamanhos (as seções "layout" dos testes) e olhe capturas: `CAPTURAS=/pasta npm run test:site` salva imagens.
 3. Mudou impresso/folder? `node tests/render-folders.mjs`, `render-cartao.mjs`, `render-cartaz.mjs` e commite os arquivos gerados.
 4. Mudou domínio? Troque `CNAME`, `canonical`/`og:`, QR dos impressos e `painel_url` no banco.

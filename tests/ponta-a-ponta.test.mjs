@@ -1232,10 +1232,14 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await M.reload();
   await M.waitForSelector('#vApp:not([hidden])');
   ok(await M.locator('#vLogin').isHidden(), '13 horas depois continua conectada, sem pedir a senha');
-  await M.evaluate(() => { const s = JSON.parse(localStorage.getItem('amanda-sess')); s.inicio = Date.now() - 25 * 3600 * 1000; localStorage.setItem('amanda-sess', JSON.stringify(s)); });
+  // como na vida real: o token de 1 hora já venceu quando ela volta no dia seguinte
+  const sidM = await M.evaluate(() => JSON.parse(localStorage.getItem('amanda-sess')).refresh.slice(4));
+  await M.evaluate(() => { const s = JSON.parse(localStorage.getItem('amanda-sess')); s.inicio = Date.now() - 25 * 3600 * 1000; s.token = 'tok:vencido'; s.exp = Date.now() - 60000; localStorage.setItem('amanda-sess', JSON.stringify(s)); });
   await M.reload();
   await M.waitForSelector('#vLogin:not([hidden])');
   ok(/uma vez por dia/.test(await M.locator('#mLogin').innerText()), 'depois de 24 horas o painel pede a senha de novo, explicando o motivo');
+  let fechou = false; for (let i = 0; i < 50 && !fechou; i++) { fechou = (await q(`select count(*)::int n from auth.sessions where id::text = $1`, [sidM]))[0].n === 0; if (!fechou) await M.waitForTimeout(120); }
+  ok(fechou, 'depois de 24 horas, o acesso de ontem sai da lista "Aparelhos conectados" (mesmo com o token de 1 hora já vencido)');
   await c.close();
 
   // login: e-mail lembrado, sem opção de "manter 30 dias", e a senha nunca fica guardada

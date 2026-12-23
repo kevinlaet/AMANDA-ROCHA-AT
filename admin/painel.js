@@ -113,10 +113,17 @@
   function encerrar(msg,escopo){var fim=sairServidor(escopo);salvar(null);rows=[];guard=null;clientes=null;hist.ok=false;sugs=undefined;ola=null;olaPronto=false;retornos=null;rtela=null;msgTela=null;zerarFat();fat.prof='';fat.serv='';fat.fp=null;$('ola').hidden=true;irAba('inicio');mostrar(msg);return fim}
   var MSG_24H='Por segurança, o painel pede a senha uma vez por dia. Entre de novo, por favor.';
   function msgExpirou(){return MSG_24H}
+  // fecha no servidor a sessão que venceu (só a deste aparelho). O token dura 1 hora: se já venceu, renova antes;
+  // sem isso, cada dia deixava um acesso pendurado na lista "Aparelhos conectados"
+  function fecharNoServidor(s0){
+    if(!s0)return;
+    (Date.now()<s0.exp?Promise.resolve(s0.token):auth('token?grant_type=refresh_token',{refresh_token:s0.refresh}).then(function(j){return j.access_token}))
+      .then(function(t){if(t)return fetch(C.url+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:C.anonKey,Authorization:'Bearer '+t}})}).catch(function(){});
+  }
   var renovando=null;
   function token(){
     if(!sess)return Promise.reject('sessao');
-    if(expirou()){var s0=sess,msg0=msgExpirou();salvar(null);fetch(C.url+'/auth/v1/logout',{method:'POST',headers:{apikey:C.anonKey,Authorization:'Bearer '+s0.token}}).catch(function(){});rows=[];mostrar(msg0);return Promise.reject('sessao')}
+    if(expirou()){var s0=sess,msg0=msgExpirou();salvar(null);fecharNoServidor(s0);rows=[];mostrar(msg0);return Promise.reject('sessao')}
     if(Date.now()<sess.exp)return Promise.resolve(sess.token);
     if(!renovando)renovando=auth('token?grant_type=refresh_token',{refresh_token:sess.refresh})
       .then(function(j){if(!sess)throw 'sessao';salvar(paraSessao(j));return sess.token},function(e){if(e.rede)throw 'rede';salvar(null);throw 'sessao'})
