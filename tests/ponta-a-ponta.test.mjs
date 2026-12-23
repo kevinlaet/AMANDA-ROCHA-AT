@@ -166,8 +166,22 @@ ok(/5511948907302/.test(A.url()) && /Maria Silva/.test(decodeURIComponent(A.url(
   ok(href === BASE + '#agendar', 'links: "Agendar" leva para a agenda do site (' + href.replace(BASE, '/') + ')');
   const servs = await p.locator('a.l', { hasText: /Limpeza de pele|Auriculoterapia/ }).evaluateAll((l) => l.map((a) => a.href));
   ok(servs.join() === [BASE + 'limpeza/', BASE + 'auriculo/'].join(), 'links: limpeza e auriculoterapia levam direto ao agendamento com o serviço já escolhido');
-  ok(/R\$ 75 até 19\/12/.test(await p.locator('a.l.nov').innerText()), 'links: o valor de inauguração mostra o prazo (até 19/12)');
+  const nov = await p.locator('a.l.nov').innerText();
+  ok(/Limpeza de pele profunda/.test(nov) && /extração dos cravos/.test(nov) && !/R\$|19\/12/.test(nov), 'links: a limpeza aparece como "Limpeza de pele profunda", com a extração, sem o preço de inauguração que já acabou');
   await foto(p, 'links');
+  await p.close();
+}
+
+// ===== 3b. O número do COREN não aparece no site (pedido da Amanda); "Enfermeira" continua =====
+{
+  const p = await cA.newPage();
+  for (const pagina of ['', 'links/', 'regras/']) {
+    await p.goto(BASE + pagina);
+    const t = await p.evaluate(() => document.documentElement.outerHTML);
+    ok(!/COREN-SP|COREN\s*\d/i.test(t) && !/COREN/i.test(await p.locator('body').innerText()) && /Amanda Rocha · Enfermeira/i.test(await p.locator('body').innerText()), `COREN: ${pagina || 'página inicial'} sem o número do COREN, e continua "Amanda Rocha · Enfermeira"`);
+  }
+  const curto = await (await p.request.get(BASE + 'limpeza/')).text();
+  ok(/<title>Limpeza de pele profunda · Amanda Rocha<\/title>/.test(curto) && !/content="Limpeza de pele com/.test(curto), 'link curto /limpeza: quem compartilha o link vê "Limpeza de pele profunda"');
   await p.close();
 }
 
@@ -666,14 +680,31 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await P2.click(`[data-abrir="${await idDe(D20, '10:00')}"]`);
   await P2.click('#sheet [data-a=perg-editar]');
   ok((await P2.inputValue('#fNome')) === 'Beatriz Nunes' && (await P2.inputValue('#fTel')) === '(11) 94444-3333', 'editar: o formulário vem preenchido com os dados da cliente');
-  await P2.fill('#fTel', '11 95555-0000'); await P2.selectOption('#fServ', 'Limpeza de pele');
+  ok((await P2.locator('#fServ option', { hasText: /^Limpeza de pele$/ }).count()) === 0, 'editar: a lista de serviços mostra só o nome novo ("Limpeza de pele profunda")');
+  await P2.fill('#fTel', '11 95555-0000'); await P2.selectOption('#fServ', { label: 'Limpeza de pele profunda' });
   await P2.click('#sheet [data-a=editar]');
-  ok(await espera(async () => { const r = await horario(D20, '10:00'); return r.telefone === '11955550000' && r.servico === 'Limpeza de pele'; }), 'editar: telefone e serviço atualizados no banco');
-  await P2.click(`[data-abrir="${await idDe(D20, '10:00')}"]`); await P2.click('#sheet [data-a=perg-editar]');
+  ok(await espera(async () => { const r = await horario(D20, '10:00'); return r.telefone === '11955550000' && r.servico === 'Limpeza de pele profunda'; }), 'editar: telefone e serviço atualizados no banco');
+  // horário marcado antes da troca do nome: o painel mostra o nome de hoje e não mexe no que está guardado
+  const idBea = await idDe(D20, '10:00');
+  await q(`update horarios set servico = 'Limpeza de pele' where id = $1`, [idBea]);
+  const valBea = (await horario(D20, '10:00')).valor;
+  await P2.click('#bAtualizar'); await P2.waitForTimeout(600);
+  await P2.click(`[data-abrir="${idBea}"]`);
+  const fichaBea = await P2.locator('#sheet').innerText();
+  ok(/Limpeza de pele profunda/.test(fichaBea) && !/Limpeza de pele(?! profunda)/.test(fichaBea), 'nome antigo: o atendimento marcado como "Limpeza de pele" aparece na ficha como "Limpeza de pele profunda"');
+  await P2.click('#sheet [data-a=perg-editar]');
+  ok((await P2.locator('#fServ option:checked').innerText()) === 'Limpeza de pele profunda' && (await P2.inputValue('#fServ')) === 'Limpeza de pele' && (await P2.locator('#fServ option', { hasText: /^Limpeza de pele$/ }).count()) === 0, 'nome antigo: ao editar, aparece "Limpeza de pele profunda" escolhido, sem opção repetida');
+  await P2.fill('#fTel', '11 95555-0001'); await P2.click('#sheet [data-a=editar]');
+  ok(await espera(async () => { const r = await horario(D20, '10:00'); return r.telefone === '11955550001' && r.servico === 'Limpeza de pele' && String(r.valor) === String(valBea); }), 'nome antigo: mudar só o telefone não mexe no serviço nem no valor guardados');
+  await P2.click(`[data-abrir="${idBea}"]`); await P2.click('#sheet [data-a=perg-editar]');
   await P2.fill('#fTel', '123'); await P2.click('#sheet [data-a=editar]');
   await P2.waitForFunction(() => /Confira o WhatsApp/.test(document.getElementById('toast').innerText));
-  ok((await horario(D20, '10:00')).telefone === '11955550000', 'editar: telefone inválido não é salvo');
-  await P2.click('#sheet [data-a=voltar]'); await P2.click('#sheet [data-a=fechar]');
+  ok((await horario(D20, '10:00')).telefone === '11955550001', 'editar: telefone inválido não é salvo');
+  await P2.fill('#fTel', '11 95555-0000'); await P2.click('#sheet [data-a=editar]');
+  ok(await espera(async () => { const r = await horario(D20, '10:00'); return r.telefone === '11955550000' && r.servico === 'Limpeza de pele'; }), 'nome antigo: editar de novo continua guardando o serviço como foi marcado');
+  await P2.waitForTimeout(400);
+  if (await P2.locator('#sheet [data-a=voltar]').isVisible()) await P2.click('#sheet [data-a=voltar]');
+  if (await P2.locator('#sheet [data-a=fechar]').isVisible()) await P2.click('#sheet [data-a=fechar]');
 
   // remarcar
   await P2.click(`[data-abrir="${await idDe(D20, '10:00')}"]`);
@@ -919,7 +950,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   ok(/bloqueado/.test(await chip14.innerText()), 'painel: o 14h aparece como "bloqueado" (fica dentro da limpeza das 13h)');
   if (CAPTURAS) await M.locator(`#agenda .dia:has([data-abrir="${await idD('14:00')}"])`).screenshot({ path: path.join(CAPTURAS, 'painel-bloqueado.png') });
   await chip14.click();
-  ok(/dentro do atendimento de Lara às 13h \(Limpeza de pele, 1h30\)/.test(await M.locator('#sheet').innerText()), 'painel: explica por que as clientes não conseguem marcar o 14h');
+  ok(/dentro do atendimento de Lara às 13h \(Limpeza de pele profunda, 1h30\)/.test(await M.locator('#sheet').innerText()), 'painel: explica por que as clientes não conseguem marcar o 14h');
   await M.click('#sheet [data-a=perg-ocupar]');
   await M.fill('#fNome', 'Encaixe Teste'); await M.selectOption('#fServ', 'Auriculoterapia');
   await M.click('#sheet [data-a=ocupar]');
@@ -1419,10 +1450,11 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
     const itens = () => N.locator('#fatRes .fat-at li').count();
     let f = await fres();
     ok(/R\$ 235/.test(f) && /Setembro inteiro: R\$ 80/.test(f) && /\+ R\$ 75 em 1 atendimento já marcado até o fim do mês/.test(f), 'faturamento detalhado abre no mês: R$ 235, setembro para comparar e o que já está marcado');
-    ok(/Auriculoterapia\s*R\$ 160\s*2 atendimentos · 68%/.test(f) && /Limpeza de pele\s*R\$ 75\s*1 atendimento · 32%/.test(f), 'faturamento: separado por procedimento, com a parte de cada um');
+    ok(/Auriculoterapia\s*R\$ 160\s*2 atendimentos · 68%/.test(f) && /Limpeza de pele profunda\s*R\$ 75\s*1 atendimento · 32%/.test(f), 'faturamento: separado por procedimento, com a parte de cada um');
     ok(/Dia a dia/.test(f) && (await itens()) === 3 && /Média de R\$ 78,33 por atendimento/.test(f), 'faturamento: dia a dia, os 3 atendimentos e a média');
     await foto(N, 'painel-faturamento');
-    await N.selectOption('#fatServ', 'Limpeza de pele');
+    ok((await N.locator('#fatServ option', { hasText: /^Limpeza de pele$/ }).count()) === 0, 'faturamento: as limpezas marcadas com o nome antigo entram em "Limpeza de pele profunda" (sem procedimento repetido)');
+    await N.selectOption('#fatServ', 'Limpeza de pele profunda');
     f = await fres();
     ok(/Faturamento · Limpeza de pele/.test(f) && /R\$ 75/.test(f) && (await itens()) === 1 && !/Por procedimento/.test(f), 'faturamento: filtro por procedimento (só a limpeza, R$ 75)');
     await N.selectOption('#fatServ', '');
@@ -1512,7 +1544,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await doMais(N, 'numeros');
   await foto(N, 'painel-numeros-detalhes');
   const det = await N.locator('#numDet').innerText();
-  ok(/Auriculoterapia\s*2 atendimentos · R\$ 80/.test(det) && /Limpeza de pele\s*1 atendimento · R\$ 75/.test(det), 'detalhes: o mês separado por serviço');
+  ok(/Auriculoterapia\s*2 atendimentos · R\$ 80/.test(det) && /Limpeza de pele profunda\s*1 atendimento · R\$ 75/.test(det), 'detalhes: o mês separado por serviço');
   ok((await N.locator('#numDet .num-meses li').count()) === 6 && /Set\s*1 atend\. · R\$ 80/.test(det), 'detalhes: os últimos 6 meses');
   ok(/4\s*atendimentos/.test(det) && /3\s*clientes/.test(det) && /R\$ 235\s*faturamento/.test(det) && /Desde 10\/09\/2026/.test(det), 'detalhes: desde o começo (4 atendimentos, 3 clientes, R$ 235)');
   // lembrou depois: "não veio" pela lista dos últimos 7 dias
@@ -1582,8 +1614,16 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await N.locator('#vidMais [data-vid]').first().click();
   await N.waitForSelector('[data-aba="video"]:not([hidden])');
   const vt = await N.locator('[data-aba="video"]').innerText();
-  ok(/Por que agora/.test(vt) && /O que falar/.test(vt) && /Ângulo e enquadramento/.test(vt) && /Limpe a lente da câmera/.test(vt) && /Luz/.test(vt) && /Som/.test(vt) && /Duração/.test(vt) && /Como começar/.test(vt), 'vídeos: a ideia abre com tema, por quê, roteiro, ângulo, lembrete de limpar a câmera, luz, som, duração e como começar');
+  ok(/Por que agora/.test(vt) && /O que falar/.test(vt) && /Ângulo e enquadramento/.test(vt) && /Limpe a câmera antes de gravar/.test(vt) && /Luz/.test(vt) && /Som/.test(vt) && /Duração/.test(vt) && /Como começar/.test(vt), 'vídeos: a ideia abre com tema, por quê, roteiro, ângulo, lembrete de limpar a câmera, luz, som, duração e como começar');
   ok(!/COREN|R\$|promo|desconto|agende|agendar|vagas?\b/i.test(vt + vc), 'vídeos: nada de COREN, preço, promoção ou chamada para agendar');
+  const ordemVid = await N.evaluate(() => [...document.querySelectorAll('#vidCorpo .vd > *')].map((e) => e.classList.contains('vd-cam') ? 'CAM' : (e.querySelector('h3') || {}).textContent || ''));
+  const iCam = ordemVid.indexOf('CAM');
+  ok(iCam > 0 && ordemVid[iCam + 1] === 'Ângulo e enquadramento' && ordemVid[iCam + 2] === 'Luz' && await N.locator('#vidCorpo .vd-cam').isVisible(), 'vídeos: o lembrete "Limpe a câmera antes de gravar" fica em destaque, junto do ângulo e da luz (' + ordemVid.join(' › ') + ')');
+  for (const outra of ['#vidMais [data-vid] >> nth=1']) {
+    await N.click('[data-aba="video"] .voltar'); await N.waitForSelector('[data-aba="inicio"]:not([hidden])');
+    await N.locator(outra).click(); await N.waitForSelector('[data-aba="video"]:not([hidden])');
+    ok(/Limpe a câmera antes de gravar/.test(await N.locator('#vidCorpo .vd-cam').innerText()), 'vídeos: o lembrete da câmera aparece em todas as ideias');
+  }
   await N.click('[data-aba="video"] .voltar');
   await N.waitForSelector('[data-aba="inicio"]:not([hidden])');
 
@@ -1595,7 +1635,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await N.locator('#cxRes .cx-pend li', { hasText: 'Eva Souza' }).locator('[data-cx-pend]').click();
   await N.waitForSelector('#envio:not([hidden]) #cxValor');
   const fzEva = await N.locator('#envio').innerText();
-  ok((await N.inputValue('#cxValor')) === '75' && /Finalizar atendimento/.test(fzEva) && /Limpeza de pele · Eva Souza · hoje, 22\/12/.test(fzEva) && !(await N.locator('#cxDesc').count()) && !(await N.locator('#cxData').count()), 'caixa: o atendimento vem pronto para finalizar (nome, procedimento, dia e valor), sem digitar de novo');
+  ok((await N.inputValue('#cxValor')) === '75' && /Finalizar atendimento/.test(fzEva) && /Limpeza de pele profunda · Eva Souza · hoje, 22\/12/.test(fzEva) && !(await N.locator('#cxDesc').count()) && !(await N.locator('#cxData').count()), 'caixa: o atendimento vem pronto para finalizar (nome, procedimento, dia e valor), sem digitar de novo');
   ok(/Para o material sair do estoque sozinho, diga o que você usa em Mais › Serviços e preços/.test(fzEva) && !(await N.locator('#fzBaixa').count()), 'finalizar: sem material cadastrado para o serviço, só uma dica discreta de onde cadastrar');
   await N.click('[data-cx-forma="pix"]');
   await N.fill('#cxObs', 'Pagou metade no Pix e metade em dinheiro');
@@ -1777,7 +1817,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await N.click('[data-hseg="alt"]');
   await N.waitForSelector('#hAltLista .hrow');
   const hl = await N.locator('#hAltLista').innerText();
-  ok(/Preencheu a ficha de Eva Souza/.test(hl) && /Entrada de 2 frascos de Sabonete facial/.test(hl) && /Saída de 2 pacotes de Algodão/.test(hl) && /Lançou uma entrada: Limpeza de pele · Eva Souza/.test(hl) && /Apagou do caixa: Algodão e luvas/.test(hl) && /Mudou no caixa: Algodão e luvas/.test(hl), 'alterações: o caixa, o estoque e as fichas aparecem em frases simples');
+  ok(/Preencheu a ficha de Eva Souza/.test(hl) && /Entrada de 2 frascos de Sabonete facial/.test(hl) && /Saída de 2 pacotes de Algodão/.test(hl) && /Lançou uma entrada: Limpeza de pele profunda · Eva Souza/.test(hl) && /Apagou do caixa: Algodão e luvas/.test(hl) && /Mudou no caixa: Algodão e luvas/.test(hl), 'alterações: o caixa, o estoque e as fichas aparecem em frases simples');
   ok(/Desfeito/.test(hl) && /mudado por fora do painel/.test(hl), 'alterações: o que já foi desfeito aparece marcado, e o que não dá para desfazer explica o porquê');
   await N.locator('#hAltLista .hrow', { hasText: 'Entrada de 2 frascos de Sabonete' }).locator('[data-alt-desf]').click();
   const pd = await N.locator('#envio').innerText();
@@ -1950,7 +1990,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   const hIara = await idDe('Iara Final');
   const cxI = (await nq(`select * from caixa where horario_id = $1 and apagado_em is null`, [hIara]))[0];
   const movI = await nq(`select m.quantidade, l.codigo, m.motivo from estoque_mov m join lotes l on l.id = m.lote_id where m.horario_id = $1`, [hIara]);
-  ok(cxI && +cxI.valor === 70 && cxI.forma === 'pix' && await luv() === 44 && movI.length === 2 && movI.some((m) => m.codigo === 'AL-1' && +m.quantidade === 0.5) && movI.every((m) => m.motivo === 'Uso em atendimento (Limpeza de pele)'), 'finalizar: R$ 70 no caixa; saíram 2 pares de luvas e 0,5 pacote do lote de algodão que vence primeiro');
+  ok(cxI && +cxI.valor === 70 && cxI.forma === 'pix' && await luv() === 44 && movI.length === 2 && movI.some((m) => m.codigo === 'AL-1' && +m.quantidade === 0.5) && movI.every((m) => m.motivo === 'Uso em atendimento (Limpeza de pele profunda)'), 'finalizar: R$ 70 no caixa; saíram 2 pares de luvas e 0,5 pacote do lote de algodão que vence primeiro');
   await N.click('#toast [data-desf-rapido]');
   await avisou(/Pronto, desfeito/);
   ok(!(await nq(`select 1 from caixa where horario_id = $1 and apagado_em is null`, [hIara])).length && await luv() === 46 && +(await nq(`select quantidade from lotes where codigo = 'AL-1'`))[0].quantidade === 1, 'finalizar: o "Desfazer" tira do caixa e devolve o material ao estoque');

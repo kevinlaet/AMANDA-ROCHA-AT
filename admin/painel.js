@@ -43,8 +43,15 @@
   function normTel(v){var t=String(v||'').replace(/\D/g,'');if(t.indexOf('55')===0&&(t.length===12||t.length===13))t=t.slice(2);return (t.length===10||t.length===11)?t:''}
   function fmtTel(t){return t?'('+t.slice(0,2)+') '+t.slice(2,-4)+'-'+t.slice(-4):''}
   var POR_FORA=['Combinado por fora','Manual'];
-  function servRot(r){return r.servico&&POR_FORA.indexOf(r.servico)<0?r.servico:'Combinado por fora'}
-  function deServ(r){return r.servico&&POR_FORA.indexOf(r.servico)<0?' de '+r.servico:''}
+  function servRot(r){return r.servico&&POR_FORA.indexOf(r.servico)<0?nomeServ(r.servico,profDe(r)):'Combinado por fora'}
+  function deServ(r){return r.servico&&POR_FORA.indexOf(r.servico)<0?' de '+nomeServ(r.servico,profDe(r)):''}
+  // Os horários guardam o nome que o serviço tinha quando foram marcados. Se o nome mudou
+  // (ex.: "Limpeza de pele" → "Limpeza de pele profunda"), o painel mostra o nome de hoje.
+  function chaveNome(t){return semAcento(String(t||'').trim())}
+  function servDoNome(nome,prof){var n=chaveNome(nome);if(!n)return null;var l=listaServ(prof);
+    return l.filter(function(v){return chaveNome(v.nome)===n})[0]||l.filter(function(v){return (v.nomes_antigos||[]).some(function(a){return chaveNome(a)===n})})[0]||null}
+  function nomeServ(nome,prof){var x=nome&&POR_FORA.indexOf(nome)<0?servDoNome(nome,prof):null;return x?x.nome:nome}
+  function nomesServ(l,prof){var o=[];(l||[]).forEach(function(n){n=nomeServ(n,prof);if(o.indexOf(n)<0)o.push(n)});return o}
 
   // Relógio: usa a hora do servidor (Brasília), nunca a do celular.
   function agoraSP(){
@@ -261,7 +268,7 @@
     $('pedidos').innerHTML=ped.length?ped.map(function(r){
       var min=r.pedido_em?(Date.now()-new Date(r.pedido_em).getTime())/60000:0,z=zapUrl(r,'falar');
       return '<div class="card ped"><div class="nome">'+esc(r.nome)+tagProf(r)+'</div>'+
-        '<div class="qd">'+esc(r.servico)+'<br><b>'+dia(r.data)+' às '+hh(r.hora)+'</b><br>Pedido '+idade(r.pedido_em)+'</div>'+
+        '<div class="qd">'+esc(servRot(r))+'<br><b>'+dia(r.data)+' às '+hh(r.hora)+'</b><br>Pedido '+idade(r.pedido_em)+'</div>'+
         (passou(r)?'<div class="passou">Esse horário já passou.</div>':min>180?'<div class="velho">Esperando sua resposta há bastante tempo.</div>':'')+
         (z?'<a class="btn zap-leve" target="_blank" rel="noopener" href="'+esc(z)+'">Chamar '+esc(primeiro(r.nome))+' no WhatsApp</a>':'')+
         '<div class="row"><button class="btn ok" data-a="confirmar" data-id="'+esc(r.id)+'" type="button">Confirmar</button>'+
@@ -460,7 +467,7 @@
   function listaServ(prof){var l=servs||(window.AGENDA&&AGENDA.servicos)||[];prof=prof||minhaProf();return l.filter(function(x){return !x.profissional||x.profissional===prof})}
   // ---------- duração dos procedimentos ----------
   // cada atendimento ocupa a duração do serviço (desconhecido ou "combinado por fora": 1 hora)
-  function duracaoDe(nome,prof){var n=semAcento(nome),x=listaServ(prof).filter(function(v){return semAcento(v.nome)===n})[0];return x&&+x.duracao?+x.duracao:60}
+  function duracaoDe(nome,prof){var x=servDoNome(nome,prof);return x&&+x.duracao?+x.duracao:60}
   function minutos(h){return (+h.slice(0,2))*60+(+h.slice(3,5))}
   function durTxt(m){var h=Math.floor(m/60),r=m%60;return h?h+'h'+(r?dd(r):''):r+' min'}
   // atendimentos do mesmo dia que se sobrepõem a [hora, hora + dur), ignorando os ids informados
@@ -472,15 +479,17 @@
   function cabeEm(r,dur){return r.status==='livre'&&!conflitos(r.data,r.hora,dur,[r.id],profDe(r)).length}
   function menorDuracao(prof){var d=listaServ(prof).filter(function(x){return x.ativo!==false}).map(function(x){return +x.duracao||60});return d.length?Math.min.apply(null,d):60}
   function textoConflito(l){return l.map(function(o){return esc(primeiro(o.nome))+' às '+hh(o.hora)+' ('+esc(servRot(o))+', '+durTxt(duracaoDe(o.servico,profDe(o)))+')'}).join(' e ')}
-  function opcoesServ(sel,prof){var l=listaServ(prof).map(function(x){return x.nome});if(sel&&POR_FORA.indexOf(sel)<0&&l.indexOf(sel)<0)l.unshift(sel);
-    return '<option value="">Combinado por fora</option>'+l.map(function(n){return '<option'+(n===sel?' selected':'')+'>'+esc(n)+'</option>'}).join('')}
+  function opcoesServ(sel,prof){var sx=sel&&POR_FORA.indexOf(sel)<0?servDoNome(sel,prof):null,
+      l=listaServ(prof).map(function(x){return {v:x===sx?sel:x.nome,t:x.nome}});
+    if(sel&&POR_FORA.indexOf(sel)<0&&!sx)l.unshift({v:sel,t:sel});
+    return '<option value="">Combinado por fora</option>'+l.map(function(o){return '<option value="'+esc(o.v)+'"'+(o.v===sel?' selected':'')+'>'+esc(o.t)+'</option>'}).join('')}
   function campos(r,prof){r=r||{};return '<label for="fNome">Nome da cliente</label><input type="text" id="fNome" maxlength="60" value="'+esc(r.nome&&r.nome!=='Marcado por fora'?r.nome:'')+'" placeholder="Ex.: Maria Silva">'+
     '<label for="fTel">WhatsApp da cliente (opcional)</label><input type="tel" id="fTel" inputmode="tel" value="'+esc(fmtTel(r.telefone))+'" placeholder="(11) 90000-0000">'+
     '<label for="fServ">Serviço</label><select id="fServ">'+opcoesServ(r.servico,prof)+'</select>'+
     (temValor()?'<label for="fValor">Valor cobrado (R$)</label><input type="text" inputmode="decimal" id="fValor" maxlength="9" value="'+esc(r.valor!=null?fmtPreco(r.valor):'')+'" placeholder="'+esc(phValor(r.servico,prof))+'"><p class="dica">Vazio: vale o preço do serviço. Cortesia: 0.</p>':'')}
   // o banco só guarda o valor de cada atendimento depois da atualização
   function temValor(){return !!(rows.length&&('valor' in rows[0]))}
-  function phValor(nome,prof){var n=semAcento(nome),x=listaServ(prof).filter(function(v){return semAcento(v.nome)===n})[0];return x&&x.preco!=null?'Preço do serviço: '+rs(x.preco):'Opcional'}
+  function phValor(nome,prof){var x=servDoNome(nome,prof);return x&&x.preco!=null?'Preço do serviço: '+rs(x.preco):'Opcional'}
   function comValor(o,f){if(temValor())o.valor=f.valor;return o}
   function lerForm(){var v=($('fTel')||{}).value||'',fv=$('fValor'),pv=fv?lerPreco(fv.value):null;
     return {nome:(($('fNome')||{}).value||'').trim().slice(0,60),tel:normTel(v),telErro:!!v.trim()&&!normTel(v),serv:($('fServ')||{}).value||'',valor:pv,valorErro:typeof pv==='number'&&isNaN(pv)}}
@@ -572,7 +581,7 @@
     $('retornos').innerHTML=l.length?l.map(function(x){
       var atr=x.data<h,z=zapRetorno(x),env=x.status==='enviada',id=esc(x.id),ini=esc((String(x.nome||'?').trim().charAt(0)||'?').toUpperCase());
       return '<div class="ret'+(atr?' atras':'')+'">'+
-        '<div class="ret-top"><span class="ret-av" aria-hidden="true">'+ini+'</span><div class="ret-q"><b>'+esc(x.nome)+'</b>'+tagProf(x)+'<span>'+esc(x.servico||'Combinado por fora')+'</span>'+pilulaRet(x,h)+'</div></div>'+
+        '<div class="ret-top"><span class="ret-av" aria-hidden="true">'+ini+'</span><div class="ret-q"><b>'+esc(x.nome)+'</b>'+tagProf(x)+'<span>'+esc(nomeServ(x.servico,profDe(x))||'Combinado por fora')+'</span>'+pilulaRet(x,h)+'</div></div>'+
         (x.obs?'<p class="ret-obs">'+IC_RET.volta+'<span>'+esc(x.obs)+'</span></p>':'')+
         (env?'<p class="ret-env">'+IC_RET.ok+'Mensagem enviada '+idade(x.enviada_em)+'</p>':'')+
         (z?'<a class="btn '+(env?'zap-leve':'zap')+' ret-zap" target="_blank" rel="noopener" data-ret-zap="'+id+'" href="'+esc(z)+'">'+IC_RET.zap+(env?'Chamar de novo':'Chamar no WhatsApp')+'</a>':'<p class="dica">Sem WhatsApp no cadastro dela.</p>')+
@@ -626,7 +635,7 @@
     return (retornos||[]).filter(function(r){return (r.status==='pendente'||r.status==='enviada')&&(r.telefone?r.telefone===x.telefone:!x.telefone&&('nome:'+String(r.nome||'').trim().toLowerCase())===x.chave)})
       .sort(function(a,b){return a.data<b.data?-1:1})[0]||null}
   function abrirRetorno(o){
-    var ret=o.ret||null,serv=(ret&&ret.servico)||o.servico||'',fotoIni=ret&&ret.mensagem?/foto/i.test(ret.mensagem):eDePele((ret&&ret.obs)||serv);
+    var ret=o.ret||null,serv=nomeServ((ret&&ret.servico)||o.servico||'',(ret&&ret.profissional)||o.prof),fotoIni=ret&&ret.mensagem?/foto/i.test(ret.mensagem):eDePele((ret&&ret.obs)||serv);
     rtela={ref:o.ref||null,nome:(ret&&ret.nome)||o.nome,servico:serv,ult:o.base||null,base:o.base&&o.base>hojeSP()?o.base:hojeSP(),prof:(ret&&ret.profissional)||o.prof||minhaProf(),ret:ret,volta:o.volta||'inicio',
       editando:false,dias:null,outra:false,data:ret?ret.data:'',assunto:ret?(ret.obs||''):assuntoPadrao(serv),foto:fotoIni,msg:'',editada:false};
     rtela.msg=ret&&ret.mensagem?ret.mensagem:textoRetorno(rtela.nome,rtela.assunto,rtela.foto,rtela.prof,rtela.servico);
@@ -1821,7 +1830,7 @@
   function zapCorrecao(x){var n=String(AG.whatsapp||'').replace(/\D/g,'');if(!n)return '';
     return 'https://wa.me/'+n+'?text='+encodeURIComponent('Oi! Preciso corrigir o contato de '+x.nome+' ('+fmtTel(x.telefone)+') no painel. O certo é: ')}
   // horários livres que o site também mostra (mais de 1 h à frente), respeitando a estreia do serviço
-  function proximosLivres(servNome,n){var sv=listaServ().filter(function(s){return s.nome===servNome})[0],desde=sv&&sv.desde,lim=limiteTxt();
+  function proximosLivres(servNome,n){var sv=servDoNome(servNome),desde=sv&&sv.desde,lim=limiteTxt();
     var dur=duracaoDe(servNome),l=rows.filter(function(r){return r.status==='livre'&&profDe(r)===minhaProf()&&(r.data+' '+r.hora)>lim&&(!desde||r.data>=desde)&&cabeEm(r,dur)});
     // de preferência em dias diferentes, para ela ter escolha de verdade
     var out=[],dias={};l.forEach(function(r){if(out.length<n&&!dias[r.data]){out.push(r);dias[r.data]=1}});
@@ -1898,7 +1907,7 @@
       var cad=x.contato_id?(eu&&eu.socia?'<button class="btn ghost" type="button" data-acao="contato-editar" data-contato="'+esc(x.contato_id)+'">Editar contato</button>':
         (function(zc){return zc?'<a class="btn ghost" target="_blank" rel="noopener" href="'+esc(zc)+'">Pedir correção</a>':''})(zapCorrecao(x))):'';
       var rt=comRet(x),due=rt&&rt.data<=hj&&rt.status==='pendente',zr=due?zapRetorno(rt):'',podeRet=!!retornos&&!!(rt||x.ref);
-      var faixa=rt?'<div class="cli-ret'+(rt.data<hj?' atras':rt.data===hj?' hoje':'')+'">'+IC_SINO+'<div><b>Lembrete</b><span>'+esc(rt.obs||rt.servico||'Falar com ela')+'</span></div>'+pilulaRet(rt,hj)+'</div>'+
+      var faixa=rt?'<div class="cli-ret'+(rt.data<hj?' atras':rt.data===hj?' hoje':'')+'">'+IC_SINO+'<div><b>Lembrete</b><span>'+esc(rt.obs||nomeServ(rt.servico,profDe(rt))||'Falar com ela')+'</span></div>'+pilulaRet(rt,hj)+'</div>'+
         (zr?'<a class="btn zap" target="_blank" rel="noopener" data-ret-zap="'+esc(rt.id)+'" href="'+esc(zr)+'">'+IC_RET.zap+'Enviar mensagem de retorno</a>':'')+
         (rt.status==='enviada'?'<p class="cli-ret-env">'+IC_RET.ok+'Mensagem de retorno enviada '+esc(idade(rt.enviada_em))+'</p>':''):'';
       if(rt)sumiu=false;
@@ -1909,7 +1918,7 @@
       acoes.push(fichaOk()?'<button type="button" data-acao="cli-ficha" data-chave="'+esc(x.chave)+'">'+IC_NOTA+(temFicha(x)||x.obs?'Ver ficha':'Ficha')+'</button>':
         '<button type="button" data-acao="cli-obs" data-chave="'+esc(x.chave)+'">'+IC_NOTA+(x.obs?'Editar anotação':'Anotar')+'</button>');
       return '<div class="card cli'+(due?' cli-hoje':'')+'"><div class="cli-t"><b>'+esc(x.nome)+'</b>'+(x.atendimentos?'':'<span class="tag nov">Cliente nova</span>')+(x.contato_id?'<span class="tag">Cadastro travado</span>':'')+(todas()&&x.profissionais&&x.profissionais.length?'<span class="tag-prof">com '+esc(x.profissionais.map(function(i){return primeiro(nomeProf(i))}).join(', '))+'</span>':'')+'</div>'+
-        '<div class="cli-d">'+(x.telefone?esc(fmtTel(x.telefone)):'Sem WhatsApp')+(x.servicos&&x.servicos.length?' · '+esc(x.servicos.join(', ')):'')+(x.faltas?' · não veio '+x.faltas+(x.faltas>1?' vezes':' vez'):'')+'</div>'+
+        '<div class="cli-d">'+(x.telefone?esc(fmtTel(x.telefone)):'Sem WhatsApp')+(x.servicos&&x.servicos.length?' · '+esc(nomesServ(x.servicos,x.profissionais&&x.profissionais[0]).join(', ')):'')+(x.faltas?' · não veio '+x.faltas+(x.faltas>1?' vezes':' vez'):'')+'</div>'+
         '<div class="cli-n"><div><b>'+x.atendimentos+'</b>'+(x.atendimentos===1?'atendimento':'atendimentos')+'</div>'+
           '<div><b>'+(x.ultima?esc(curta(x.ultima)):'—')+'</b>última vez'+(x.ultima?' ('+(diasDesde(x.ultima)===0?'hoje':'há '+diasDesde(x.ultima)+' dia'+(diasDesde(x.ultima)===1?'':'s'))+')':'')+'</div>'+
           '<div><b>'+(prox?esc(curta(pd)):'—')+'</b>'+(prox?'próximo, '+esc(hh(ph)):'sem horário marcado')+'</div></div>'+
@@ -2087,7 +2096,8 @@
     return api('POST','rpc/kits_lista',comProf({})).then(function(j){if(minha!==kits.seq)return;kits.dados=j||null;kits.erro=j?'':'acesso';kits.em=Date.now();if(abaAtual==='servicos')desenharServicos()},
       function(e){if(minha!==kits.seq||e==='sessao')return;kits.erro=e==='ausente'?'banco':'erro';kits.em=Date.now()})}
   function kitDe(sid){return ((kits.dados)||[]).filter(function(k){return k.servico===sid})[0]||null}
-  function kitDoHorario(r){var n=String(r.servico||'').trim().toLowerCase();return ((kits.dados)||[]).filter(function(k){return k.profissional===r.profissional&&String(k.nome).trim().toLowerCase()===n})[0]||null}
+  function kitDoHorario(r){var n=chaveNome(r.servico),l=((kits.dados)||[]).filter(function(k){return k.profissional===r.profissional});if(!n)return null;
+    return l.filter(function(k){return chaveNome(k.nome)===n})[0]||l.filter(function(k){return (k.antigos||[]).some(function(a){return chaveNome(a)===n})})[0]||null}
   // quanto custa o material e quanto sobra do preço (null = não dá para saber ainda)
   function contaKit(itens,preco,dur){var m=0,falta=[];itens.forEach(function(i){if(i.custo_un==null)falta.push(i.nome);else m+=(+i.quantidade)*(+i.custo_un)});
     m=Math.round(m*100)/100;var sb=preco!=null?Math.round((+preco-m)*100)/100:null;
@@ -2425,7 +2435,7 @@
     if(pr.tem)h+='<h2>O que elas procuram</h2><div class="card">'+barrasN(pr.l,pr.tem)+'<p class="num-x">De '+vezes(pr.tem,'cliente','clientes')+'. Cada uma pode procurar mais de uma coisa.</p></div>';
     var cn=conta(function(x){return x.conheceu});
     if(cn.tem)h+='<h2>Como conheceram o Studio</h2><div class="card">'+barrasN(cn.l,cn.tem)+'<p class="num-x">De '+vezes(cn.tem,'cliente que respondeu','clientes que responderam')+'.</p></div>';
-    var at=l.filter(function(x){return x.atendimentos>0}),vol=at.filter(function(x){return x.atendimentos>1}).length,sv=conta(function(x){return x.servicos});
+    var at=l.filter(function(x){return x.atendimentos>0}),vol=at.filter(function(x){return x.atendimentos>1}).length,sv=conta(function(x){return nomesServ(x.servicos,x.profissionais&&x.profissionais[0])});
     if(at.length||sv.tem)h+='<h2>Pela agenda</h2><div class="card">'+(at.length?'<p class="pf-l" style="font-size:15px;margin-bottom:12px"><b>'+vol+' de '+at.length+'</b> '+(at.length===1?'cliente atendida voltou':'clientes atendidas voltaram')+' mais de uma vez.</p>':'')+
       (sv.tem?barrasN(sv.l,sv.tem)+'<p class="num-x">Procedimentos que cada cliente já marcou.</p>':'')+'</div>';
     box.innerHTML=h}
@@ -2442,14 +2452,17 @@
       '<ul class="vid-mais" id="vidMais"'+(vidMais?'':' hidden')+'>'+v.slice(1).map(function(x){return '<li><button type="button" data-vid="'+esc(x.id)+'"><span>'+esc(x.tema)+'</span>'+IC_SETA_D+'</button></li>'}).join('')+'</ul>'}
   function desenharVideo(){var v=vtela,b=$('vidCorpo');if(!v||!b)return;$('vidTit').textContent=v.tema;
     var li=function(t){return '<li>'+esc(t)+'</li>'};
-    var antes=['Limpe a lente da câmera com um pano macio e seco (a barra da camiseta serve). Lente suja deixa o vídeo embaçado.','Celular em pé (vertical) e apoiado, para a imagem não tremer.','Ligue o modo avião, para nenhuma ligação atrapalhar.','Grave 2 ou 3 vezes e escolha a mais natural. Não precisa decorar: fale como se fosse para uma amiga.'];
+    var antes=['Celular em pé (vertical) e apoiado, para a imagem não tremer.','Ligue o modo avião, para nenhuma ligação atrapalhar.','Grave 2 ou 3 vezes e escolha a mais natural. Não precisa decorar: fale como se fosse para uma amiga.'];
+    // o lembrete da câmera vale para toda ideia e fica junto do ângulo e da luz
     b.innerHTML='<div class="vd">'+
       '<div class="card"><h3>Por que agora</h3><p>'+esc(v.porque)+'</p></div>'+
       '<div class="card"><h3>O que falar</h3><ol>'+(v.roteiro||[]).map(li).join('')+'</ol></div>'+
+      '<div class="vd-cam" role="note">'+IC_CAM+'<div><b>Limpe a câmera antes de gravar</b><span>Um pano macio e seco basta. Lente suja deixa o vídeo embaçado.</span></div></div>'+
       '<div class="card"><h3>Ângulo e enquadramento</h3><p>'+esc(v.angulo)+'</p></div>'+
+      '<div class="card"><h3>Luz</h3><p>'+esc(v.luz)+'</p></div>'+
       '<div class="card limpa"><h3>Antes de gravar</h3><ul>'+antes.map(li).join('')+'</ul></div>'+
-      '<div class="vd-mini"><div class="card"><h3>Luz</h3><p>'+esc(v.luz)+'</p></div><div class="card"><h3>Som</h3><p>'+esc(v.som)+'</p></div>'+
-      '<div class="card"><h3>Duração</h3><p>'+esc(v.duracao)+'</p></div><div class="card"><h3>Como começar</h3><p>'+esc(v.comeco)+'</p></div></div>'+
+      '<div class="vd-mini"><div class="card"><h3>Som</h3><p>'+esc(v.som)+'</p></div><div class="card"><h3>Duração</h3><p>'+esc(v.duracao)+'</p></div>'+
+      '<div class="card vd-l2"><h3>Como começar</h3><p>'+esc(v.comeco)+'</p></div></div>'+
       '<div class="card"><h3>Cuidados</h3><ul><li>Rosto, foto ou nome de cliente só com autorização por escrito.</li><li>Fale do que você faz e de como você cuida, sem prometer resultado.</li></ul></div>'+
       '<p class="calma">Sem pressa: grave quando der vontade 💛</p></div>'}
 

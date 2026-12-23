@@ -1166,6 +1166,62 @@ on conflict (id) do nothing;
 alter table public.horarios add column if not exists profissional text not null default 'amanda' references public.profissionais (id);
 alter table public.servicos add column if not exists profissional text not null default 'amanda' references public.profissionais (id);
 alter table public.servicos add column if not exists recurso text references public.recursos (id);
+
+-- Nomes que o serviço já teve. Os horários guardam o nome do serviço; quando o nome muda
+-- (ex.: "Limpeza de pele" virou "Limpeza de pele profunda"), os horários antigos continuam
+-- ligados a ele: mesma duração, mesma maca, mesmo preço. Nada nos horários é alterado.
+alter table public.servicos add column if not exists nomes_antigos text[] not null default '{}';
+
+create or replace function public.serv_bate(p_nome text, p_antigos text[], p_servico text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select lower(btrim(coalesce(p_servico, ''))) <> ''
+     and (lower(btrim(coalesce(p_nome, ''))) = lower(btrim(p_servico))
+          or exists (select 1 from unnest(coalesce(p_antigos, '{}'::text[])) a
+                      where lower(btrim(a)) = lower(btrim(p_servico))))
+$$;
+revoke all on function public.serv_bate(text, text[], text) from public, anon, authenticated;
+
+-- O serviço de um horário: primeiro o que tem esse nome hoje; senão, o que já teve esse nome.
+create or replace function public.servico_do(p_prof text, p_servico text)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select s.id from public.servicos s
+   where s.profissional = p_prof and public.serv_bate(s.nome, s.nomes_antigos, p_servico)
+   order by lower(btrim(s.nome)) = lower(btrim(coalesce(p_servico, ''))) desc, s.ativo desc, s.ordem, s.id
+   limit 1
+$$;
+revoke all on function public.servico_do(text, text) from public, anon, authenticated;
+
+-- Quando o nome muda, o nome anterior entra na lista dos antigos (o atual nunca fica nela).
+create or replace function public.servico_nome_antigo()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.nomes_antigos := coalesce(new.nomes_antigos, '{}'::text[]);
+  if tg_op = 'UPDATE' and lower(btrim(old.nome)) <> lower(btrim(new.nome))
+     and not exists (select 1 from unnest(new.nomes_antigos) a where lower(btrim(a)) = lower(btrim(old.nome))) then
+    new.nomes_antigos := array_append(new.nomes_antigos, old.nome);
+  end if;
+  new.nomes_antigos := coalesce(array(select a from unnest(new.nomes_antigos) a
+                                       where lower(btrim(a)) <> lower(btrim(new.nome))), '{}'::text[]);
+  return new;
+end;
+$$;
+revoke all on function public.servico_nome_antigo() from public, anon, authenticated;
+drop trigger if exists servico_nome_antigo on public.servicos;
+create trigger servico_nome_antigo before insert or update on public.servicos
+  for each row execute function public.servico_nome_antigo();
+
 alter table public.historico add column if not exists profissional text;
 update public.historico set profissional = 'amanda' where profissional is null;
 create index if not exists horarios_prof_data on public.horarios (profissional, data);
@@ -1305,8 +1361,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select coalesce((select s.duracao from public.servicos s
-                    where s.profissional = p_prof and lower(s.nome) = lower(btrim(coalesce(p_servico, ''))) limit 1), 60)
+  select coalesce((select s.duracao from public.servicos s where s.id = public.servico_do(p_prof, p_servico)), 60)
 $$;
 
 create or replace function public.recurso_de(p_prof text, p_servico text)
@@ -1316,8 +1371,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select s.recurso from public.servicos s
-   where s.profissional = p_prof and lower(s.nome) = lower(btrim(coalesce(p_servico, ''))) limit 1
+  select s.recurso from public.servicos s where s.id = public.servico_do(p_prof, p_servico)
 $$;
 
 -- A maca (ou outro recurso) não pode ser usada por duas profissionais ao mesmo tempo.
@@ -1412,8 +1466,7 @@ begin
     new.valor := null;
   end if;
   if new.valor is null then
-    new.valor := (select s.preco from public.servicos s
-                   where s.profissional = new.profissional and lower(s.nome) = lower(btrim(coalesce(new.servico, ''))) limit 1);
+    new.valor := (select s.preco from public.servicos s where s.id = public.servico_do(new.profissional, new.servico));
   end if;
   if new.faltou and (new.status <> 'confirmado' or (new.data + new.hora::time) > public.agora_sp()) then
     new.faltou := false;
@@ -1523,7 +1576,8 @@ begin
   if v_prof is not null and exists (select 1 from public.servicos s where s.profissional = v_prof) then
     select s.nome, s.desde into v_serv, v_desde
       from public.servicos s
-     where s.ativo and s.profissional = v_prof and lower(s.nome) = lower(v_serv)
+     where s.ativo and s.profissional = v_prof and public.serv_bate(s.nome, s.nomes_antigos, v_serv)
+     order by lower(btrim(s.nome)) = lower(v_serv) desc
      limit 1;
     if not found then
       insert into public.eventos (tipo, origem) values ('dados', v_origem);
@@ -1985,11 +2039,12 @@ begin
   end if;
   return (
     with a as (
-      select h.data, h.servico, h.nome, h.telefone, h.faltou,
-             coalesce(h.valor, (select s.preco from public.servicos s
-                                 where s.profissional = h.profissional and lower(s.nome) = lower(btrim(coalesce(h.servico, ''))) limit 1)) as valor,
+      select h.data, coalesce(sv.nome, h.servico) as servico, h.nome, h.telefone, h.faltou,
+             coalesce(h.valor, sv.preco) as valor,
              (h.data + h.hora::time) <= v_agora as feito
         from public.horarios h
+        left join lateral (select s.nome, s.preco from public.servicos s
+                            where s.id = public.servico_do(h.profissional, h.servico)) sv on true
        where h.status = 'confirmado' and (p_prof is null or h.profissional = p_prof)
     ),
     f as (select * from a where feito and not faltou)
@@ -2057,7 +2112,7 @@ begin
                  'profissional', h.profissional,
                  'cli', case when h.nome <> 'Marcado por fora' then md5(coalesce(h.telefone, 'nome:' || lower(btrim(h.nome)))) end,
                  'valor', coalesce(h.valor, (select s.preco from public.servicos s
-                                              where s.profissional = h.profissional and lower(s.nome) = lower(btrim(coalesce(h.servico, ''))) limit 1))
+                                              where s.id = public.servico_do(h.profissional, h.servico)))
                ) order by h.data, h.hora), '[]'::json)
                  from public.horarios h
                 where h.status = 'confirmado' and h.data between p_de and p_ate
@@ -2994,7 +3049,7 @@ begin
     'pendentes', (select coalesce(json_agg(json_build_object(
                      'id', h.id, 'data', h.data, 'hora', h.hora, 'nome', h.nome, 'servico', h.servico, 'profissional', h.profissional,
                      'valor', coalesce(h.valor, (select s.preco from public.servicos s
-                                                  where s.profissional = h.profissional and lower(s.nome) = lower(btrim(coalesce(h.servico, ''))) limit 1)))
+                                                  where s.id = public.servico_do(h.profissional, h.servico))))
                    order by h.data desc, h.hora desc), '[]'::json)
                     from public.horarios h
                    where h.status = 'confirmado' and not h.faltou and (h.data + h.hora::time) <= v_agora
@@ -3969,14 +4024,14 @@ insert into public.videos_ideias (id, ordem, conteudo) values
   "comeco": "Comece com uma pergunta: \"Você sabe o que é auriculoterapia?\""
 }$j$::jsonb),
 ('etapas-da-limpeza', 4, $j${
-  "tema": "Limpeza de pele: o que acontece em cada etapa",
+  "tema": "Limpeza de pele profunda: o que acontece em cada etapa",
   "porque": "Mostrar as etapas, com a extração feita com cuidado, explica o seu trabalho sem precisar vender nada.",
   "roteiro": ["Higienização da pele.", "Esfoliação.", "Preparo da pele para a extração.", "Extração, feita com cuidado.", "Máscara calmante e proteção.", "Diga que cada pele é avaliada antes. Nada de prometer resultado."],
   "angulo": "Mostre os materiais na bancada, um por etapa, com a câmera parada no mesmo lugar. Rosto de cliente só com autorização por escrito.",
   "luz": "Branca e por igual. Se usar luz de anel (ring light), deixe numa intensidade que não estoure a imagem.",
   "som": "Silêncio no fundo e a sua voz clara, ou texto na tela em cada etapa.",
   "duracao": "30 a 60 segundos.",
-  "comeco": "Comece com: \"Você sabe o que acontece numa limpeza de pele?\""
+  "comeco": "Comece com: \"Você sabe o que acontece numa limpeza de pele profunda?\""
 }$j$::jsonb),
 ('higiene-dos-materiais', 5, $j${
   "tema": "Como eu cuido da higiene dos materiais",
@@ -4296,7 +4351,7 @@ begin
     p_prof := v_eu;
   end if;
   return (select coalesce(json_agg(json_build_object(
-      'servico', s.id, 'nome', s.nome, 'profissional', s.profissional, 'preco', s.preco, 'duracao', s.duracao, 'ativo', s.ativo,
+      'servico', s.id, 'nome', s.nome, 'antigos', s.nomes_antigos, 'profissional', s.profissional, 'preco', s.preco, 'duracao', s.duracao, 'ativo', s.ativo,
       'itens', coalesce((select json_agg(json_build_object('produto', p.id, 'nome', p.nome, 'unidade', p.unidade, 'quantidade', k.quantidade,
                                                            'custo_un', public.custo_un(p.id),
                                                            'tem', (select coalesce(sum(l.quantidade), 0) from public.lotes l
@@ -4379,15 +4434,15 @@ begin
     return json_build_object('r', 'sem_acesso');
   end if;
   j := public.caixa_lancar('entrada', h.data,
-         coalesce(nullif(btrim(h.servico), ''), 'Atendimento') || ' · ' || coalesce(nullif(btrim(h.nome), ''), 'Cliente'),
+         coalesce((select x.nome from public.servicos x where x.id = public.servico_do(h.profissional, h.servico)),
+                  nullif(btrim(h.servico), ''), 'Atendimento') || ' · ' || coalesce(nullif(btrim(h.nome), ''), 'Cliente'),
          p_valor, 'Atendimento', p_forma, p_horario, null, p_obs);
   if j ->> 'r' <> 'ok' then
     return j;
   end if;
   v_auds := array[(j ->> 'aud')::bigint];
   if coalesce(p_baixa, true) then
-    select * into s from public.servicos x
-     where x.profissional = h.profissional and lower(x.nome) = lower(btrim(coalesce(h.servico, ''))) limit 1;
+    select * into s from public.servicos x where x.id = public.servico_do(h.profissional, h.servico);
     if found then
       v_mot := left('Uso em atendimento (' || s.nome || ')', 120);
       for k in select p.id, p.nome, p.unidade, kt.quantidade
@@ -4477,3 +4532,22 @@ grant execute on function public.kit_salvar(text, jsonb) to authenticated;
 grant execute on function public.finalizar_atendimento(uuid, numeric, text, text, boolean) to authenticated;
 grant execute on function public.tarefa_feita(uuid, boolean) to authenticated;
 grant execute on function public.tarefa_apagar(uuid, boolean) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Limpeza de pele profunda (23/12/2026)
+-- O nome muda uma vez só: se a Amanda já mudou o nome (ou já mudou de volta), nada acontece.
+-- O nome antigo fica guardado em nomes_antigos: os horários já marcados continuam ligados
+-- ao serviço, com a mesma duração e o mesmo preço. Preço e duração não mudam.
+-- ---------------------------------------------------------------------
+update public.servicos set nome = 'Limpeza de pele profunda'
+ where id = 'limpeza' and nome = 'Limpeza de pele'
+   and not exists (select 1 from unnest(nomes_antigos) a where lower(a) = 'limpeza de pele profunda');
+
+-- Textos do serviço: só troca se ainda forem os textos de antes (o que a Amanda escreveu depois fica).
+update public.servicos set detalhe = 'Com extração dos cravos'
+ where id = 'limpeza' and detalhe = 'Pele limpa, renovada e com viço';
+update public.servicos
+   set descricao = 'Vai além do creme: inclui a extração dos cravos, feita com cuidado. Remove impurezas e células mortas. Um momento de relaxamento só seu.'
+ where id = 'limpeza'
+   and descricao in ('Remove impurezas, cravos e células mortas. A pele fica mais limpa, leve e com viço. Um momento de relaxamento só seu.',
+                     'Limpeza profunda: Remove impurezas, cravos e células mortas. A pele fica mais limpa, leve e com viço. Um momento de relaxamento só seu.');

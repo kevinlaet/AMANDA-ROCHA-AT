@@ -179,7 +179,8 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
   ok((await velho.db.query(`select duracao from servicos order by id`)).rows.map((r) => r.duracao).join() === '60,90', `depois da atualização, os serviços ganham duração: auriculoterapia 1h e limpeza 1h30 (${rotulo})`);
   const pv = (await velho.como('anon', null, async () => (await velho.db.query(`select * from public.servicos_publicos() order by id`)).rows));
   ok(pv[1].preco == 75 && pv[1].preco_obs === 'valor de inauguração' && pv[1].beneficios.length === 3 && pv[0].beneficios[0] === 'Alívio de dores' && /aliviar dores/.test(pv[0].descricao), `depois da atualização, os serviços ganham preço, texto e 3 benefícios (${rotulo})`);
-  ok(pv[1].detalhe === 'Pele limpa, renovada e com viço', `a descrição curta da limpeza deixa de repetir o preço (${rotulo})`);
+  ok(pv[1].detalhe === 'Com extração dos cravos', `a descrição curta da limpeza deixa de repetir o preço e fala da extração (${rotulo})`);
+  ok(pv[1].nome === 'Limpeza de pele profunda' && (await velho.db.query(`select nomes_antigos from servicos where id = 'limpeza'`)).rows[0].nomes_antigos.join() === 'Limpeza de pele', `a limpeza passa a se chamar "Limpeza de pele profunda" e guarda o nome antigo (${rotulo})`);
 }
 
 // 9. Guardião do banco
@@ -449,7 +450,7 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
   ok(n.marcados.atendimentos === 2 && Number(n.marcados.faturamento) === 155, `ainda marcados no mês: 2 (R$ 155); pedido sem confirmar e mês que vem ficam de fora — veio ${n.marcados.atendimentos} e R$ ${n.marcados.faturamento}`);
   ok(n.anterior.atendimentos === 2 && Number(n.anterior.faturamento) === 145, 'mês passado: 2 atendimentos e R$ 145');
   ok(n.meses.length === 6 && n.meses[0].mes === '2026-05-01' && n.meses[5].mes === '2026-10-01' && n.meses[3].atendimentos === 1 && Number(n.meses[3].faturamento) === 100, 'últimos 6 meses; atendimento sem valor usa o preço atual do serviço (massagem de agosto = R$ 100)');
-  ok(n.servicos.map((s) => s.servico + ':' + s.atendimentos + ':' + Number(s.faturamento)).join() === 'Auriculoterapia:3:160,Combinado por fora:1:0,Limpeza de pele:1:75', 'mês separado por serviço: ' + n.servicos.map((s) => s.servico + ' ' + s.atendimentos).join(', '));
+  ok(n.servicos.map((s) => s.servico + ':' + s.atendimentos + ':' + Number(s.faturamento)).join() === 'Auriculoterapia:3:160,Combinado por fora:1:0,Limpeza de pele profunda:1:75', 'mês separado por serviço: ' + n.servicos.map((s) => s.servico + ' ' + s.atendimentos).join(', '));
   ok(n.total.atendimentos === 8 && Number(n.total.faturamento) === 480 && n.total.clientes === 5 && n.total.desde === '2026-08-15', `desde o começo: 8 atendimentos, R$ 480, 5 clientes diferentes ("marcado por fora" não conta como cliente) — veio ${n.total.atendimentos}, R$ ${n.total.faturamento}, ${n.total.clientes}`);
   ok(n.faltas === 1 && n.meta === null, 'conta as faltas; sem meta definida');
 
@@ -1056,9 +1057,9 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
     const fz1 = await fin(EMAIL_ADMIN, hF, 75, 'pix', 'Pele sensível', true);
     ok(fz1.r === 'ok' && fz1.baixas.length === 2 && fz1.faltou.length === 0 && Number(fz1.material) === 13 && fz1.auds.length === 3, 'finalizar: lança no caixa e dá baixa do material de uma vez (material R$ 13: 2 pares de luvas e 1 máscara)');
     const cxF = (await nq(`select * from caixa where horario_id = $1`, [hF]))[0];
-    ok(cxF && Number(cxF.valor) === 75 && cxF.forma === 'pix' && cxF.obs === 'Pele sensível' && cxF.categoria === 'Atendimento' && cxF.descricao === 'Limpeza de pele · Fina Lizada', 'finalizar: a entrada no caixa leva o valor, a forma de pagamento e a observação');
+    ok(cxF && Number(cxF.valor) === 75 && cxF.forma === 'pix' && cxF.obs === 'Pele sensível' && cxF.categoria === 'Atendimento' && cxF.descricao === 'Limpeza de pele profunda · Fina Lizada', 'finalizar: a entrada no caixa leva o valor, a forma de pagamento e a observação (com o nome de hoje do serviço)');
     const mF = await nq(`select m.quantidade, l.codigo, m.motivo from estoque_mov m join lotes l on l.id = m.lote_id where m.horario_id = $1`, [hF]);
-    ok(mF.length === 2 && mF.some((m) => m.codigo === 'MC-1') && !mF.some((m) => m.codigo === 'MC-0') && mF.every((m) => m.motivo === 'Uso em atendimento (Limpeza de pele)'), 'finalizar: a máscara sai do lote dentro da validade, nunca do vencido');
+    ok(mF.length === 2 && mF.some((m) => m.codigo === 'MC-1') && !mF.some((m) => m.codigo === 'MC-0') && mF.every((m) => m.motivo === 'Uso em atendimento (Limpeza de pele profunda)'), 'finalizar: a máscara sai do lote dentro da validade, nunca do vencido (atendimento marcado com o nome antigo acha o material)');
     ok((await fin(EMAIL_ADMIN, hF, 75, 'pix', null, true)).r === 'duplicado' && (await nq(`select count(*)::int n from estoque_mov where horario_id = $1`, [hF]))[0].n === 2, 'finalizar: o mesmo atendimento não é finalizado duas vezes (nem baixa o material de novo)');
     await kitS(EMAIL_ADMIN, 'limpeza', [{ produto: pLuva.id, quantidade: 2 }, { produto: pMasc.id, quantidade: 5 }]);
     const luvAntes = Number((await estP(pLuva.id)).total), mascAntes = Number((await estP(pMasc.id)).total);
@@ -1091,6 +1092,73 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
   ok((await nq(`select count(*)::int n from tarefas`))[0].n === 6 && (await nq(`select count(*)::int n from tarefas where avisar_em is not null`))[0].n === 1, 'rodar a atualização de novo mantém as tarefas (e os avisos)');
   ok((await nq(`select count(*)::int n from kits`))[0].n === 2 && (await nq(`select vence from produtos where nome = 'Luvas'`))[0].vence === false && (await nq(`select count(*)::int n from estoque_mov where custo is not null`))[0].n === 2, 'rodar a atualização de novo mantém o material de cada procedimento, os produtos sem validade e os custos');
   ok((await nq(`select count(*)::int n from sugestoes`))[0].n === 22 && (await nq(`select email from desenvolvedor`))[0].email === 'kevin@teste.com', 'rodar a atualização de novo mantém as sugestões e o e-mail do Kevin');
+}
+
+// 13. "Limpeza de pele profunda": o nome muda e os horários já marcados continuam certos
+{
+  const lp = await criarBanco();
+  const nq = async (s, p) => (await lp.db.query(s, p)).rows;
+  const comoQ = (email, s, p) => lp.como(email ? 'authenticated' : 'anon', email, () => nq(s, p));
+  const tentaQ = (email, s, p) => lp.como(email ? 'authenticated' : 'anon', email, () => tenta(nq(s, p)));
+  const relogio = () => lp.db.exec(`create or replace function public.agora_sp() returns timestamp language sql stable set search_path = '' as $$ select timestamp '2026-12-23 15:00' $$`);
+  const serv = async () => (await nq(`select nome, nomes_antigos, detalhe, descricao, duracao, preco from servicos where id = 'limpeza'`))[0];
+  const s0 = await serv();
+  ok(s0.nome === 'Limpeza de pele profunda' && s0.nomes_antigos.join() === 'Limpeza de pele', 'banco novo: a limpeza já nasce como "Limpeza de pele profunda" e guarda o nome antigo');
+
+  // volta ao jeito que o Supabase está hoje (antes desta atualização), com o texto que a Amanda escreveu
+  const TXT_AMANDA = 'Limpeza profunda: Remove impurezas, cravos e células mortas. A pele fica mais limpa, leve e com viço. Um momento de relaxamento só seu.';
+  await nq(`update servicos set nome = 'Limpeza de pele' where id = 'limpeza'`);
+  await nq(`update servicos set nomes_antigos = '{}', desde = null, duracao = 90, preco = 85, recurso = 'maca', detalhe = 'Pele limpa, renovada e com viço', descricao = $1 where id = 'limpeza'`, [TXT_AMANDA]);
+  await nq(`update guardiao set max_10min = 1000, max_hora = 1000, max_origem_hora = 1000`);
+  await relogio();
+  await lp.db.exec(`alter table horarios disable trigger all`);
+  await nq(`insert into horarios (data, hora, status, nome, telefone, servico, pedido_em, valor) values
+    ('2026-12-05', '10:00', 'confirmado', 'Lia Passada', '11933330001', 'Limpeza de pele', now(), 75),
+    ('2026-12-12', '10:00', 'confirmado', 'Rita Sem Valor', '11933330002', 'Limpeza de pele', now(), null),
+    ('2026-12-28', '10:00', 'confirmado', 'Bia Futura', '11933330003', 'Limpeza de pele', now(), 85),
+    ('2026-12-28', '11:00', 'livre', null, null, null, null, null),
+    ('2026-12-28', '12:00', 'livre', null, null, null, null, null),
+    ('2026-12-29', '10:00', 'livre', null, null, null, null, null)`);
+  await lp.db.exec(`alter table horarios enable trigger all`);
+  const hid = async (n) => (await nq(`select id from horarios where nome = $1`, [n]))[0].id;
+  const livre = async (d, h) => (await nq(`select id from horarios where data = $1 and hora = $2`, [d, h]))[0].id;
+  await comoQ(EMAIL_ADMIN, `select public.salvar_retorno($1, '2027-01-10'::date, 'a sua pele') j`, [await hid('Lia Passada')]);
+  await comoQ(EMAIL_ADMIN, `select public.salvar_cliente('11933330001', 'Pele sensível') r`);
+  const foto = async () => JSON.stringify(await nq(`select
+      (select json_agg(h order by h.id) from horarios h) h, (select json_agg(r order by r.id) from retornos r) r,
+      (select json_agg(c order by c.chave) from clientes c) c, (select json_agg(p order by p.id) from profissionais p) p`));
+  const antes = await foto();
+
+  const r = await tenta(lp.db.exec(ATUALIZACAO));
+  ok(!r.erro, 'limpeza profunda: a atualização roda em cima do banco de hoje sem erro' + (r.erro ? ': ' + r.erro : ''));
+  await relogio();
+  const s1 = await serv();
+  ok(s1.nome === 'Limpeza de pele profunda' && s1.nomes_antigos.join() === 'Limpeza de pele' && s1.duracao === 90 && Number(s1.preco) === 85, 'limpeza profunda: o nome muda; preço (R$ 85) e duração (1h30) continuam os mesmos');
+  ok((await foto()) === antes, 'limpeza profunda: nenhum horário, retorno, cliente ou profissional é alterado');
+  ok(s1.detalhe === 'Com extração dos cravos' && /^Vai além do creme: inclui a extração dos cravos/.test(s1.descricao) && !/viço/.test(s1.descricao), 'limpeza profunda: o texto do serviço fala da extração, sem prometer resultado');
+  ok((await nq(`select public.duracao_de('amanda', 'Limpeza de pele') d, public.recurso_de('amanda', 'limpeza de pele ') m`))[0].d === 90 && (await nq(`select public.recurso_de('amanda', 'Limpeza de pele') m`))[0].m === 'maca', 'limpeza profunda: horário marcado com o nome antigo continua com 1h30 e usando a maca');
+  const pede = (id, sv, nome, tel) => comoQ(null, `select public.pedir_horario($1, $2, $3, $4) r`, [id, sv, nome, tel]).then((x) => x[0].r);
+  ok((await pede(await livre('2026-12-28', '11:00'), 'Auriculoterapia', 'Nova Cliente', '11944440001')) === 'conflito', 'limpeza profunda: ninguém marca por cima de uma limpeza antiga (10h + 1h30 ainda ocupa as 11h)');
+  ok((await pede(await livre('2026-12-28', '12:00'), 'Limpeza de pele', 'Site Antigo', '11944440002')) === 'ok' && (await nq(`select servico, valor from horarios where nome = 'Site Antigo'`)).map((x) => x.servico + ':' + Number(x.valor)).join() === 'Limpeza de pele profunda:85', 'limpeza profunda: quem estava com o site aberto antes da troca consegue pedir, e o pedido já fica com o nome novo e R$ 85');
+  ok((await pede(await livre('2026-12-29', '10:00'), 'Limpeza de pele profunda', 'Nome Novo', '11944440003')) === 'ok', 'limpeza profunda: o pedido com o nome novo funciona');
+  const n = (await comoQ(EMAIL_ADMIN, `select public.meus_numeros() j`))[0].j;
+  ok(n.servicos.map((x) => x.servico + ':' + x.atendimentos + ':' + Number(x.faturamento)).join() === 'Limpeza de pele profunda:2:160', 'limpeza profunda: nos números do mês, as limpezas antigas e as novas ficam juntas (a sem valor usa o preço do serviço)');
+  const cx = (await comoQ(EMAIL_ADMIN, `select public.caixa_resumo() j`))[0].j;
+  ok(cx.pendentes.some((x) => x.nome === 'Rita Sem Valor' && Number(x.valor) === 85), 'limpeza profunda: no caixa, o atendimento antigo sem valor aparece com o preço do serviço');
+  const fz = (await comoQ(EMAIL_ADMIN, `select public.finalizar_atendimento($1, 85, 'pix') j`, [await hid('Rita Sem Valor')]))[0].j;
+  ok(fz.r === 'ok' && (await nq(`select descricao from caixa where horario_id = $1`, [await hid('Rita Sem Valor')]))[0].descricao === 'Limpeza de pele profunda · Rita Sem Valor', 'limpeza profunda: ao finalizar, o caixa já mostra o nome novo');
+  ok(!!(await tentaQ(null, `select public.servico_do('amanda', 'x')`)).erro && !!(await tentaQ(EMAIL_ADMIN, `select public.serv_bate('a', '{}', 'a')`)).erro, 'limpeza profunda: as funções novas não ficam abertas para o site nem para o painel');
+
+  // a Amanda muda o nome pelo painel: a atualização não desfaz o que ela escolheu
+  await comoQ(EMAIL_ADMIN, `update servicos set nome = 'Limpeza facial' where id = 'limpeza'`);
+  ok((await serv()).nomes_antigos.join() === 'Limpeza de pele,Limpeza de pele profunda' && (await nq(`select public.duracao_de('amanda', 'Limpeza de pele') d`))[0].d === 90, 'nome mudado pela Amanda: os nomes anteriores ficam guardados e os horários antigos continuam certos');
+  await lp.db.exec(ATUALIZACAO);
+  ok((await serv()).nome === 'Limpeza facial', 'rodar a atualização de novo não sobrescreve o nome que a Amanda escolheu');
+  await comoQ(EMAIL_ADMIN, `update servicos set nome = 'Limpeza de pele', detalhe = 'Meu texto' where id = 'limpeza'`);
+  await lp.db.exec(ATUALIZACAO);
+  const s2 = await serv();
+  ok(s2.nome === 'Limpeza de pele' && s2.detalhe === 'Meu texto' && s2.nomes_antigos.join() === 'Limpeza de pele profunda,Limpeza facial', 'nem quando ela volta ao nome antigo: o nome e o texto dela ficam, e o nome atual nunca fica na lista dos antigos');
+  ok((await foto()) !== antes && (await nq(`select count(*)::int n from horarios where servico = 'Limpeza de pele'`))[0].n === 3, 'os horários antigos continuam guardados como foram marcados');
 }
 
 fim('banco');
