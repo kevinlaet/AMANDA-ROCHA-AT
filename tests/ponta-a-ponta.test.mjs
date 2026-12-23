@@ -65,7 +65,9 @@ const caixaDoPainel = async (pagina) => { await pagina.locator('#sheet').evaluat
 // ---------- navegador ----------
 const navegador = await chromium.launch();
 const erros = [], violacoes = [];
-const agendaJs = fs.readFileSync(path.join(RAIZ, 'agenda.js'), 'utf8').replace(/desde: "\d{4}-\d\d-\d\d"/, `desde: "${D5}"`);
+const agendaJs = fs.readFileSync(path.join(RAIZ, 'agenda.js'), 'utf8').replace(/desde: "\d{4}-\d\d-\d\d"/, `desde: "${D5}"`)
+  // a lista reserva de dias (usada só com o banco desligado) envelhece: nos testes, sempre dias futuros
+  .replace(/dias: \[[\s\S]*?\],/, `dias: [{ data: "${D3}", horarios: ["13h", "14h", "15h"] }, { data: "${D10}", horarios: ["13h", "14h", "15h"] }],`);
 async function contexto(dispositivo, { ligado = true, apiDoBanco = api, medicao = '' } = {}) {
   const c = await navegador.newContext({ ...dispositivo, reducedMotion: 'reduce' });
   const cfgMedicao = `window.MEDICAO={googleAnalytics:${JSON.stringify(medicao)}};`;
@@ -521,7 +523,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
     const livia = () => P2.locator('#cliLista .cli', { hasText: 'Lívia Prado' });
     const M2msg = () => P2.inputValue('#msgTxt');
     await P2.waitForSelector('#cliLista .cli:has-text("Lívia Prado")');
-    ok(/Mensagem[\s\S]*Lembrar[\s\S]*Anotar/.test(await livia().locator('.cli-acoes').innerText()) && (await livia().locator('.cli-acoes > *').count()) === 3, 'Clientes: cada cartão tem Mensagem, Lembrar e Anotar');
+    ok(/Mensagem[\s\S]*Lembrar[\s\S]*Ficha/.test(await livia().locator('.cli-acoes').innerText()) && (await livia().locator('.cli-acoes > *').count()) === 3, 'Clientes: cada cartão tem Mensagem, Lembrar e Ficha');
     await livia().locator('[data-acao="cli-ret"]').click();
     await P2.waitForSelector('[data-aba="retorno"]:not([hidden])');
     ok(/Último atendimento/.test(await P2.locator('#rtCorpo .r-cab').innerText()) && /Contando a partir de hoje/.test(await P2.locator('#rtCorpo').innerText()) && (await P2.locator('[data-rt-dias="7"] small').innerText()) === (await q(`select to_char(public.agora_sp()::date + 7, 'DD/MM') t`))[0].t, 'Clientes › Lembrar: "daqui a quantos dias" conta a partir de hoje (7 dias = data certa)');
@@ -1017,7 +1019,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   ok((await M.locator('#selo').count()) === 0 && /Tudo normal|novo/.test(await M.locator('#mSeg').textContent()), 'o topo fica limpo (sem selo); a situação do guardião fica em Mais › Segurança');
   ok(await M.locator('#bancoVelho').isHidden(), 'com o banco atualizado, não aparece aviso de atualização');
   await aba(M, 'mais');
-  ok((await M.locator('[data-aba="mais"] .lista [data-ir]:visible').count()) === 8, 'Mais tem 8 páginas: Seus números, Clientes, Serviços, Profissionais (para sócias), Histórico, Segurança, Como funciona e Minha conta');
+  ok((await M.locator('[data-aba="mais"] .lista [data-ir]:visible').count()) === 12, 'Mais tem 12 páginas: Seus números, Clientes, Perfil das clientes, Caixa, Estoque, Supervisão, Serviços, Profissionais (para sócias), Histórico, Segurança, Como funciona e Minha conta');
   ok(await M.locator('#nMais').isVisible(), 'o botão Mais avisa que há alertas novos (logins de outros aparelhos nos testes)');
 
   // clientes
@@ -1028,11 +1030,13 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   ok((await bea.locator('.cli-acoes a.z').getAttribute('href')).startsWith('https://wa.me/5511955550000'), 'Clientes: botão abre o WhatsApp da cliente');
   await M.fill('#cliBusca', 'beat');
   ok((await M.locator('#cliLista .cli').count()) === 1, 'Clientes: busca pelo nome');
-  await bea.locator('[data-acao=cli-obs]').click();
+  await bea.locator('[data-acao=cli-ficha]').click();
+  await M.waitForSelector('[data-aba="ficha"]:not([hidden])');
   await M.fill('#oTexto', 'Prefere sábado à tarde');
-  await M.click('[data-acao=cli-salvar]');
-  await M.waitForFunction(() => /Anotação salva/.test(document.getElementById('toast').innerText));
-  ok((await q(`select obs from clientes where chave = '11955550000'`))[0]?.obs === 'Prefere sábado à tarde' && /Prefere sábado/.test(await bea.innerText()), 'Clientes: anotação salva e mostrada na ficha');
+  await M.click('[data-acao=fi-salvar]');
+  await M.waitForFunction(() => /Ficha salva/.test(document.getElementById('toast').innerText));
+  await M.waitForSelector('[data-aba="clientes"]:not([hidden]) #cliLista .cli');
+  ok((await q(`select obs from clientes where chave = '11955550000'`))[0]?.obs === 'Prefere sábado à tarde' && /Prefere sábado/.test(await bea.innerText()), 'Clientes: observação salva pela ficha e mostrada no cartão');
   await M.fill('#cliBusca', '');
   // há mais de 10 dias sem vir
   await db.exec(`alter table horarios disable trigger trg_horario_passado`);
@@ -1538,6 +1542,205 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   ok(await aguarda(async () => /Rita Souza não veio/.test(await N.locator('#hLista').innerText()) && /Rita Souza veio, sim/.test(await N.locator('#hLista').innerText())), 'o histórico mostra o "não veio" e o desfazer');
   await doMais(N, 'clientes');
   ok(await aguarda(async () => /Rita Souza/.test(await N.locator('#cliLista').innerText())), 'a ficha das clientes continua abrindo');
+  await c.close();
+}
+
+// ===== 4k. Caixa, estoque com lote e validade, supervisão, ficha da cliente e sugestão de vídeos (relógio fixo em 22/12/2026 às 15h) =====
+{
+  const nb = await criarBanco();
+  const apiN = criarApi(nb);
+  const nq = async (sql, p) => (await apiN.sql(sql, p)).rows;
+  const comoAmanda = (sql, p) => apiN.como('authenticated', EMAIL_ADMIN, async () => (await nb.db.query(sql, p)).rows);
+  await nb.db.exec(`create or replace function public.agora_sp() returns timestamp language sql stable set search_path = '' as $$ select timestamp '2026-12-22 15:00' $$`);
+  await nb.db.exec(`update servicos set desde = null where id = 'limpeza'`);
+  await nb.db.exec(`alter table horarios disable trigger trg_horario_passado`);
+  await nb.db.exec(`insert into horarios (data, hora, status, nome, telefone, servico, pedido_em, valor) values
+    ('2026-12-22', '10:00', 'confirmado', 'Eva Souza', '11977778888', 'Limpeza de pele', now(), 75),
+    ('2026-12-19', '14:00', 'confirmado', 'Duda Lima', '11933334444', 'Auriculoterapia', now(), 55),
+    ('2026-12-19', '10:00', 'confirmado', 'Fabi Faltou', '11922223333', 'Auriculoterapia', now(), 55),
+    ('2026-12-22', '12:00', 'confirmado', 'Gabi Rocha', '11911112222', 'Auriculoterapia', now(), 55)`);
+  await nb.db.exec(`alter table horarios enable trigger trg_horario_passado`);
+  await nb.db.exec(`update horarios set faltou = true where nome = 'Fabi Faltou'`);
+  const idDe = async (n) => (await nq(`select id from horarios where nome = $1`, [n]))[0].id;
+  const c = await contexto(IPHONE, { apiDoBanco: apiN });
+  const N = await c.newPage();
+  await N.goto(BASE + 'admin/');
+  await N.fill('#email', EMAIL_ADMIN); await N.fill('#senha', 'certa'); await N.click('#bLogin');
+  await N.waitForSelector('#vApp:not([hidden])');
+  const fechaAviso = async () => { if (await N.locator('#toast').isVisible()) await N.click('#toast [data-fechar]'); };
+  const avisou = async (re) => { await N.waitForFunction((r) => new RegExp(r).test(document.getElementById('toast').innerText), re.source); await fechaAviso(); };
+  const erroForm = async (id) => { await N.waitForSelector(`#${id}:not([hidden])`); return N.locator('#' + id).innerText(); };
+
+  // sugestão de vídeo no Início
+  await N.waitForSelector('#blocoVid:not([hidden])');
+  const vc = await N.locator('#blocoVid').innerText();
+  ok(/Sugestão de vídeo/i.test(vc) && (await N.locator('#blocoVid [data-vid]:visible').count()) === 1 && await N.locator('#vidMais').isHidden(), 'vídeos: o Início mostra 1 sugestão de vídeo');
+  await N.click('[data-vid-mais]');
+  ok((await N.locator('#vidMais [data-vid]:visible').count()) === 3, 'vídeos: ao tocar em "Mais 3 ideias" aparecem mais 3 opções');
+  await N.locator('#vidMais [data-vid]').first().click();
+  await N.waitForSelector('[data-aba="video"]:not([hidden])');
+  const vt = await N.locator('[data-aba="video"]').innerText();
+  ok(/Por que agora/.test(vt) && /O que falar/.test(vt) && /Ângulo e enquadramento/.test(vt) && /Limpe a lente da câmera/.test(vt) && /Luz/.test(vt) && /Som/.test(vt) && /Duração/.test(vt) && /Como começar/.test(vt), 'vídeos: a ideia abre com tema, por quê, roteiro, ângulo, lembrete de limpar a câmera, luz, som, duração e como começar');
+  ok(!/COREN|R\$|promo|desconto|agende|agendar|vagas?\b/i.test(vt + vc), 'vídeos: nada de COREN, preço, promoção ou chamada para agendar');
+  await N.click('[data-aba="video"] .voltar');
+  await N.waitForSelector('[data-aba="inicio"]:not([hidden])');
+
+  // caixa: atendimentos para lançar, entrada pelo atendimento, saída, mudar e apagar com confirmação e histórico
+  await doMais(N, 'caixa');
+  await N.waitForSelector('#cxRes .cx-pend');
+  const pend = await N.locator('#cxRes .cx-pend').innerText();
+  ok(/Eva Souza/.test(pend) && /Duda Lima/.test(pend) && /Gabi Rocha/.test(pend) && !/Fabi/.test(pend), 'caixa: os atendimentos feitos aparecem em "para lançar"; quem não veio fica de fora');
+  await N.locator('#cxRes .cx-pend li', { hasText: 'Eva Souza' }).locator('[data-cx-pend]').click();
+  await N.waitForSelector('#envio:not([hidden]) #cxValor');
+  ok((await N.inputValue('#cxValor')) === '75' && (await N.inputValue('#cxData')) === '2026-12-22' && /Limpeza de pele · Eva Souza/.test(await N.locator('#envio').innerText()) && !(await N.locator('#cxDesc').count()), 'caixa: o atendimento vem pronto (nome, procedimento, data e valor), sem digitar de novo');
+  await N.click('[data-cx-forma="pix"]');
+  await N.click('[data-acao="cx-salvar"]');
+  await avisou(/Entrada salva/);
+  const cxEva = (await nq(`select * from caixa where horario_id = $1`, [await idDe('Eva Souza')]))[0];
+  ok(cxEva && cxEva.tipo === 'entrada' && +cxEva.valor === 75 && cxEva.forma === 'pix' && cxEva.categoria === 'Atendimento', 'caixa: a entrada do atendimento fica salva (R$ 75, Pix)');
+  await N.waitForFunction(() => !/Eva Souza/.test(document.querySelector('#cxRes .cx-pend')?.innerText || ''));
+  ok(true, 'caixa: o atendimento lançado sai da lista "para lançar"');
+  await N.click('[data-cx-novo="saida"]');
+  await N.click('[data-acao="cx-salvar"]');
+  ok(/com o que você gastou/.test(await erroForm('cxErro')), 'caixa: saída sem descrição não é salva e explica o que falta');
+  await N.fill('#cxDesc', 'Algodão e luvas'); await N.fill('#cxValor', '-5'); await N.click('[data-acao="cx-salvar"]');
+  ok(/só com números/.test(await erroForm('cxErro')), 'caixa: valor negativo não é aceito');
+  await N.fill('#cxValor', '48,50'); await N.click('[data-cx-cat="Material"]'); await N.click('[data-cx-forma="debito"]');
+  await N.click('[data-acao="cx-salvar"]');
+  await avisou(/Saída salva/);
+  await N.waitForFunction(() => /R\$ 26,50/.test(document.querySelector('#cxRes .num-v')?.innerText || ''));
+  const cxT = await N.locator('#cxRes').innerText();
+  ok(/Entrou\s*R\$ 75/.test(cxT) && /Saiu\s*R\$ 48,50/.test(cxT) && /Saldo do mês\s*R\$ 26,50/.test(cxT), 'caixa: mostra o saldo atual e o do mês (75 − 48,50 = 26,50)');
+  const ordem = await N.locator('#cxRes .cx-lista .cx-tx b').allInnerTexts();
+  ok(ordem.length === 2 && ordem[0] === 'Algodão e luvas', 'caixa: a lista de entradas e saídas vem em ordem de data');
+  await N.locator('[data-cx-item]', { hasText: 'Algodão' }).click();
+  await N.waitForSelector('#cxHist .cx-hist');
+  await N.click('[data-acao="cx-editar"]');
+  await N.fill('#cxValor', '52'); await N.click('[data-acao="cx-salvar"]');
+  const conf = await N.locator('#envio').innerText();
+  ok(/Confirmar a mudança/.test(conf) && /R\$ 48,50/.test(conf) && /R\$ 52/.test(conf) && +(await nq(`select valor from caixa where descricao = 'Algodão e luvas'`))[0].valor === 48.5, 'caixa: mudar um lançamento pede confirmação, mostrando o antes e o depois (e nada muda antes de confirmar)');
+  await N.click('[data-acao="cx-salvar"]');
+  await avisou(/Mudança salva/);
+  await N.waitForFunction(() => /editado/.test(document.querySelector('#cxRes .cx-lista')?.innerText || ''));
+  const audit = await nq(`select a.acao, a.antes ->> 'valor' antes, a.depois ->> 'valor' depois from auditoria a join caixa c on c.id = a.registro where c.descricao = 'Algodão e luvas' order by a.id`);
+  ok(audit.map((x) => x.acao).join() === 'criou,mudou' && +audit[1].antes === 48.5 && +audit[1].depois === 52, 'caixa: o histórico guarda o antes (R$ 48,50) e o depois (R$ 52), e a lista marca "editado"');
+  await N.locator('[data-cx-item]', { hasText: 'Algodão' }).click();
+  await N.waitForSelector('#cxHist .cx-hist li:nth-child(2)');
+  ok(/Mudado: valor R\$ 48,50 → R\$ 52/.test(await N.locator('#cxHist').innerText()), 'caixa: o histórico aparece no lançamento, em linguagem simples');
+  await N.click('[data-acao="cx-perg-apagar"]');
+  ok(/Apagar este lançamento\?/.test(await N.locator('#envio').innerText()) && !(await nq(`select apagado_em from caixa where descricao = 'Algodão e luvas'`))[0].apagado_em, 'caixa: apagar pede confirmação');
+  await N.click('[data-acao="cx-apagar"]');
+  await avisou(/apagado/);
+  await N.waitForFunction(() => /R\$ 75/.test(document.querySelector('#cxRes .num-v')?.innerText || ''));
+  ok(!!(await nq(`select apagado_em from caixa where descricao = 'Algodão e luvas'`))[0].apagado_em && (await nq(`select count(*)::int n from auditoria a join caixa c on c.id = a.registro where c.descricao = 'Algodão e luvas' and a.acao = 'apagou'`))[0].n === 1, 'caixa: o lançamento apagado sai do saldo e fica no histórico');
+  // pela agenda: atendimento de hoje que já passou
+  await aba(N, 'agenda');
+  await N.click(`#agenda [data-abrir="${await idDe('Gabi Rocha')}"]`);
+  await N.waitForSelector('#sheet:not([hidden]) [data-a="caixa-lancar"]');
+  await N.click('[data-a="caixa-lancar"]');
+  await N.waitForSelector('#envio:not([hidden]) #cxValor');
+  ok((await N.inputValue('#cxValor')) === '55', 'caixa: na agenda, o atendimento que já aconteceu tem "Lançar no caixa", com o valor pronto');
+  await N.click('[data-cx-forma="dinheiro"]'); await N.click('[data-acao="cx-salvar"]');
+  await avisou(/Entrada salva/);
+  await N.click(`#agenda [data-abrir="${await idDe('Gabi Rocha')}"]`);
+  await N.waitForSelector('#sheet:not([hidden]) .cx-no');
+  ok(/Já está no caixa/.test(await N.locator('#sheet').innerText()) && (await nq(`select count(*)::int n from caixa where horario_id = $1`, [await idDe('Gabi Rocha')]))[0].n === 1, 'caixa: depois de lançado, a agenda mostra "Já está no caixa" (e não lança duas vezes)');
+  await N.click('#sheet [data-a="fechar"]');
+
+  // estoque: cadastro, entrada com lote e validade, saída sem deixar ficar negativo
+  await doMais(N, 'estoque');
+  await N.waitForSelector('#estRes .vazio-bom');
+  await N.click('[data-est-novo]');
+  await N.fill('#esNome', 'Algodão'); await N.click('[data-es-un="pacote"]'); await N.fill('#esMin', '2');
+  await N.click('[data-acao="es-produto"]');
+  await N.waitForSelector('#envio:not([hidden]) #esLote');
+  await fechaAviso();
+  ok(/Chegou Algodão/.test(await N.locator('#envio').innerText()), 'estoque: depois de cadastrar, já abre a primeira entrada');
+  await N.fill('#esQtd', '3'); await N.click('[data-acao="es-entrada"]');
+  ok(/Escreva o lote/.test(await erroForm('esErro')), 'estoque: entrada sem lote não é salva');
+  await N.fill('#esLote', 'AL-1'); await N.click('[data-acao="es-entrada"]');
+  ok(/Lote sem validade não pode ser salvo/.test(await erroForm('esErro')), 'estoque: lote sem validade não é salvo');
+  await N.fill('#esVal', '2026-12-01'); await N.click('[data-acao="es-entrada"]');
+  ok(/validade já passou/.test(await erroForm('esErro')), 'estoque: produto já vencido não entra');
+  await N.fill('#esVal', '2027-06-30'); await N.fill('#esQtd', '0'); await N.click('[data-acao="es-entrada"]');
+  ok(/maior que zero/.test(await erroForm('esErro')) && (await nq(`select count(*)::int n from lotes`))[0].n === 0, 'estoque: quantidade zero não é aceita (e nada foi salvo até aqui)');
+  await N.fill('#esQtd', '3'); await N.click('[data-acao="es-entrada"]');
+  await avisou(/Entrada salva: 3 pacotes/);
+  await N.waitForSelector('#estRes .card.est');
+  const cAl = () => N.locator('#estRes .card.est', { hasText: 'Algodão' });
+  ok(/3\s*pacotes · mínimo 2/.test(await cAl().innerText()) && /Lote AL-1/.test(await cAl().innerText()) && /Validade 30\/06\/2027/.test(await cAl().innerText()), 'estoque: o produto mostra a quantidade, o lote e a validade');
+  await cAl().locator('[data-est-ent]').click();
+  await N.fill('#esLote', 'al-1'); await N.dispatchEvent('#esLote', 'input');
+  ok(await N.isDisabled('#esVal') && (await N.inputValue('#esVal')) === '2027-06-30', 'estoque: ao digitar um lote que já existe, a validade dele aparece e não pode ser trocada sem querer');
+  await N.click('#envio [data-acao="fecharEnvio"]');
+  await cAl().locator('[data-est-sai]').click();
+  await N.fill('#esQtd', '5'); await N.click('[data-acao="es-saida"]');
+  ok(/só tem 3\. O estoque não pode ficar negativo/.test(await erroForm('esErro')) && +(await nq(`select quantidade from lotes where codigo = 'AL-1'`))[0].quantidade === 3, 'estoque: não deixa sair mais do que tem (nunca fica negativo)');
+  await N.fill('#esQtd', '2'); await N.click('[data-acao="es-saida"]');
+  await avisou(/Saída salva: 2 pacotes/);
+  await N.waitForFunction(() => /Abaixo do mínimo/.test(document.querySelector('#estRes')?.innerText || ''));
+  ok(+(await nq(`select quantidade from lotes where codigo = 'AL-1'`))[0].quantidade === 1 && (await nq(`select count(*)::int n from estoque_mov where motivo = 'Uso em atendimento'`))[0].n === 1, 'estoque: a saída fica registrada com data, quantidade, lote e motivo');
+
+  // supervisão
+  const pS = (await comoAmanda(`select public.produto_salvar(null, 'Sabonete facial', 'frasco', 1) j`))[0].j.id;
+  await comoAmanda(`select public.estoque_entrada($1, 'SF-9', '2026-12-15', 2, '2026-12-01', 'Compra')`, [pS]);
+  await N.click('#bAtualizar');
+  await doMais(N, 'supervisao');
+  await N.waitForSelector('#supRes .sup-item');
+  const sv = await N.locator('#supRes').innerText();
+  ok(/Corrigir agora/.test(sv) && /Lote vencido ainda no estoque/.test(sv) && /Venceu em 15\/12\/2026 e ainda tem 2 frascos/.test(sv) && /O que fazer:/.test(sv), 'supervisão: lote vencido aparece em "Corrigir agora", explicando o que fazer');
+  ok(/Abaixo do mínimo/.test(sv) && /Tem 1 pacote; o mínimo é 2/.test(sv), 'supervisão: produto abaixo do mínimo, em linguagem simples');
+  await aba(N, 'mais');
+  ok(await N.locator('#nSup').isVisible() && +(await N.locator('#nSup').innerText()) >= 2 && /1 coisa para corrigir/.test(await N.locator('#mSupT').innerText()), 'supervisão: o Mais mostra quantos avisos há');
+  await aba(N, 'inicio');
+  ok(await N.locator('#iniSup').isVisible() && /achou 1 coisa para corrigir/.test(await N.locator('#iniSup').innerText()), 'supervisão: o Início avisa quando há algo para corrigir');
+  await doMais(N, 'estoque');
+  await N.locator('#estRes .card.est', { hasText: 'Sabonete' }).locator('[data-est-sai]').click();
+  ok(await N.locator('#esVenc').isVisible(), 'estoque: ao tirar de um lote vencido para atendimento, o painel avisa que é só para descarte');
+  await N.click('[data-es-mot="Descarte (vencido)"]');
+  ok(await N.locator('#esVenc').isHidden(), 'estoque: escolhendo "Descarte (vencido)", o aviso some');
+  await N.click('#envio [data-acao="fecharEnvio"]');
+  await nq(`update estoque_mov set quantidade = 30 where motivo = 'Uso em atendimento'`);
+  await doMais(N, 'supervisao');
+  await N.click('[data-acao="sup-conferir"]');
+  await N.waitForFunction(() => /mudado depois de salvo/.test(document.querySelector('#supRes')?.innerText || ''));
+  const sv2 = await N.locator('#supRes').innerText();
+  ok(/Um lançamento do estoque foi mudado depois de salvo/.test(sv2) && /A quantidade não bate com as entradas e saídas/.test(sv2), 'supervisão: um lançamento mexido por fora do painel aparece como grave (quantidade que não bate)');
+  await nq(`update estoque_mov set quantidade = 2 where motivo = 'Uso em atendimento'`);
+
+  // ficha da cliente e perfil das clientes
+  await doMais(N, 'clientes');
+  await N.waitForSelector('#cliLista .cli:has-text("Eva Souza")');
+  await N.locator('#cliLista .cli', { hasText: 'Eva Souza' }).locator('[data-acao="cli-ficha"]').click();
+  await N.waitForSelector('[data-aba="ficha"]:not([hidden])');
+  await N.click('[data-fi-faixa="25-34"]'); await N.click('[data-fi-proc="Cuidar da pele"]'); await N.click('[data-fi-proc="Cravos e espinhas"]');
+  await N.fill('#fiPref', 'Prefere sábado de manhã');
+  await N.fill('#fiOutro', 'pele oleosa'); await N.click('[data-acao="fi-outro"]');
+  ok((await N.inputValue('#fiPref')) === 'Prefere sábado de manhã' && await N.locator('[data-fi-proc="Pele oleosa"][aria-pressed="true"]').isVisible(), 'ficha: incluir outro motivo não apaga o que já foi escrito');
+  await N.click('[data-fi-con="Instagram"]'); await N.fill('#oTexto', 'Pele sensível');
+  await N.click('[data-acao="fi-salvar"]');
+  await avisou(/Ficha salva/);
+  await N.waitForSelector('[data-aba="clientes"]:not([hidden])');
+  const fc = (await nq(`select * from clientes where chave = '11977778888'`))[0];
+  ok(fc && fc.faixa_idade === '25-34' && fc.procura.sort().join() === 'Cravos e espinhas,Cuidar da pele,Pele oleosa' && fc.conheceu === 'Instagram' && fc.preferencias === 'Prefere sábado de manhã' && fc.obs === 'Pele sensível', 'ficha: faixa de idade, o que procura, como conheceu, preferências e observações ficam salvos');
+  await N.waitForFunction(() => /25 a 34 anos/.test(document.querySelector('#cliLista')?.innerText || ''));
+  ok(/Ver ficha/.test(await N.locator('#cliLista .cli', { hasText: 'Eva Souza' }).innerText()), 'ficha: o cartão da cliente mostra o resumo e o botão "Ver ficha"');
+  await doMais(N, 'perfil');
+  await N.waitForSelector('#pfRes .fat-bar');
+  const pf = await N.locator('#pfRes').innerText();
+  ok(/Fichas preenchidas\s*1\s*de 4 clientes/.test(pf) && /25 a 34 anos\s*1 cliente\s*100%/.test(pf) && /Pele oleosa/.test(pf) && /Instagram/.test(pf), 'perfil: resume só o que está anotado nas fichas (1 de 4), sem inventar números');
+
+  // tudo cabe no celular pequeno
+  await N.setViewportSize({ width: 320, height: 640 });
+  const largos = [];
+  for (const t of ['caixa', 'estoque', 'supervisao', 'perfil', 'clientes']) { await doMais(N, t); await N.waitForTimeout(250); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push(t); }
+  await aba(N, 'inicio'); await N.click('[data-vid-mais]'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('início');
+  await doMais(N, 'caixa'); await N.waitForSelector('#cxRes .cx-pend');
+  const lancar = await N.locator('#cxRes [data-cx-pend]').first().boundingBox();
+  if (lancar.height > 50) largos.push('botão Lançar quebrou');
+  await N.click('[data-cx-novo="entrada"]'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('lançar');
+  await N.click('#envio [data-acao="fecharEnvio"]');
+  ok(!largos.length, 'caixa, estoque, supervisão, ficha, perfil e vídeos em 320px: nada passa da tela ' + largos.join());
   await c.close();
 }
 

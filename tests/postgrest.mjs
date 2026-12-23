@@ -122,6 +122,25 @@ export function criarApi({ db, como, opcoes = {} }) {
         if (caminho === '/rest/v1/rpc/testar_aviso_dev') return json(route, (await db.query('select public.testar_aviso_dev() j')).rows[0].j);
         if (caminho === '/rest/v1/rpc/marcar_sugestao') { const b = corpo(); return json(route, (await db.query('select public.marcar_sugestao($1, $2) j', [b.p_id, b.p_status ?? null])).rows[0].j); }
         if (caminho === '/rest/v1/rpc/foto_sugestao') return json(route, (await db.query('select public.foto_sugestao($1) j', [corpo().p_id])).rows[0].j);
+        // caixa, estoque, supervisão, ficha da cliente e ideias de vídeo
+        const rpcNovas = {
+          caixa_resumo: ['select public.caixa_resumo($1::date, $2) j', (b) => [b.p_mes ?? null, b.p_prof ?? null]],
+          caixa_lancar: ['select public.caixa_lancar($1, $2::date, $3, $4, $5, $6, $7, $8) j', (b) => [b.p_tipo, b.p_data, b.p_descricao, b.p_valor, b.p_categoria ?? null, b.p_forma ?? null, b.p_horario ?? null, b.p_prof ?? null]],
+          caixa_editar: ['select public.caixa_editar($1, $2::date, $3, $4, $5, $6) j', (b) => [b.p_id, b.p_data, b.p_descricao, b.p_valor, b.p_categoria ?? null, b.p_forma ?? null]],
+          caixa_apagar: ['select public.caixa_apagar($1) j', (b) => [b.p_id]],
+          historico_de: ['select public.historico_de($1) j', (b) => [b.p_id]],
+          produto_salvar: ['select public.produto_salvar($1, $2, $3, $4, $5) j', (b) => [b.p_id ?? null, b.p_nome, b.p_unidade, b.p_minimo, b.p_prof ?? null]],
+          estoque_entrada: ['select public.estoque_entrada($1, $2, $3::date, $4, $5::date, $6) j', (b) => [b.p_produto, b.p_lote, b.p_validade ?? null, b.p_quantidade, b.p_data, b.p_motivo]],
+          estoque_saida: ['select public.estoque_saida($1, $2, $3, $4::date, $5) j', (b) => [b.p_produto, b.p_lote, b.p_quantidade, b.p_data, b.p_motivo]],
+          lote_editar: ['select public.lote_editar($1, $2, $3::date) j', (b) => [b.p_lote, b.p_codigo, b.p_validade]],
+          produto_arquivar: ['select public.produto_arquivar($1) j', (b) => [b.p_id]],
+          estoque_lista: ['select public.estoque_lista($1) j', (b) => [b.p_prof ?? null]],
+          supervisao: ['select public.supervisao($1) j', (b) => [b.p_prof ?? null]],
+          salvar_ficha: ['select public.salvar_ficha($1, $2, $3, $4, $5, $6, $7) j', (b) => [b.p_chave, b.p_faixa ?? null, b.p_procura ?? null, b.p_conheceu ?? null, b.p_preferencias ?? null, b.p_obs ?? null, b.p_prof ?? null]],
+          videos_ideias: ['select public.videos_ideias() j', () => []],
+        };
+        const rn = caminho.startsWith('/rest/v1/rpc/') && rpcNovas[caminho.slice(13)];
+        if (rn) return json(route, (await db.query(rn[0], rn[1](corpo()))).rows[0].j);
         if (caminho === '/rest/v1/rpc/cadastrar_contato') { const b = corpo(); return json(route, (await db.query('select public.cadastrar_contato($1, $2, $3) j', [b.p_nome, b.p_telefone, b.p_prof ?? null])).rows[0].j); }
         if (caminho === '/rest/v1/contatos') {
           const params = [], pid = url.searchParams.get('id') || '';

@@ -523,6 +523,136 @@ button.ola-chip{cursor:pointer}
 #msgEnviar svg,.r-hoje .ret-zap svg{width:24px;height:24px;flex:none}
 #msgTxt,#rtMsg{overflow:hidden}
 .cli-acoes button.z{color:#147A3E}
+/* caixa */
+.cx-kpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.cx-kpi div{background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 10px 9px;min-width:0}
+.cx-kpi>div>span{display:block;font-size:12.5px;font-weight:700;color:var(--muted)}
+.cx-kpi b{display:block;font-size:16.5px;font-weight:800;color:var(--teal-d);margin-top:1px;font-variant-numeric:tabular-nums}
+.cx-kpi .k-e b{color:var(--ok)}
+.cx-kpi .k-s b{color:var(--warn)}
+.cx-bts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.cx-bts .btn{min-height:52px;font-size:16px}
+.cx-bts svg{width:20px;height:20px}
+.cx-pend{list-style:none;display:grid;margin-top:4px}
+.cx-pend li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.cx-pend li:first-child{border-top:0}
+.cx-pend li>div>b{display:block;font-size:15px;overflow-wrap:anywhere}
+.cx-pend li>div>span{display:block;font-size:13px;color:var(--muted)}
+.cx-pend .btn{min-height:44px;padding:8px 14px;font-size:14.5px;white-space:nowrap}
+.cx-lista{list-style:none;display:grid}
+.cx-lista li+li{border-top:1px solid var(--line)}
+.cx-lista button{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;padding:11px 0;background:none;border:0;text-align:left;color:inherit;font:inherit}
+.cx-dt{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--cream);font-size:12.5px;font-weight:800;color:var(--teal-d);line-height:1.1;text-align:center}
+.cx-dt small{display:block;font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.cx-tx{min-width:0}
+.cx-tx b{display:block;font-size:15px;overflow-wrap:anywhere}
+.cx-tx small{display:block;font-size:12.5px;color:var(--muted);line-height:1.35}
+.cx-v{font-weight:800;font-size:15.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cx-v.entrada{color:var(--ok)}
+.cx-v.saida{color:var(--warn)}
+.tag-mud{display:inline-block;font-size:11px;font-weight:800;color:var(--teal);background:#E9F4F1;border-radius:99px;padding:0 7px;margin-left:2px}
+.sheet .cx-det{list-style:none;display:grid;gap:0;background:var(--cream);border-radius:14px;padding:4px 14px}
+.sheet .cx-det li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.sheet .cx-det li:first-child{border-top:0}
+.sheet .cx-det li span:first-child{color:var(--muted)}
+.sheet .cx-det li span:last-child{font-weight:700;text-align:right;overflow-wrap:anywhere;min-width:0}
+.sheet .cx-hist{list-style:none;display:grid;gap:8px;font-size:14px}
+.sheet .cx-hist li{border-left:3px solid var(--line);padding:2px 0 2px 10px}
+.sheet .cx-hist b{color:var(--teal-d)}
+.sheet .cx-hist small{display:block;color:var(--muted);font-size:12.5px}
+.sheet .mudou{list-style:none;display:grid;gap:6px;background:var(--cream);border-radius:14px;padding:12px 14px;font-size:15px}
+.sheet .mudou s{color:var(--muted)}
+.erro-c{background:var(--bad-bg);color:var(--bad);border-radius:12px;padding:10px 12px;font-weight:700;font-size:14.5px}
+.erro-c[hidden]{display:none}
+.sheet .chips .chip{flex:0 1 auto;min-width:0;padding:8px 12px}
+.sheet .aviso-v{background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:10px 12px;font-weight:700;font-size:14px}
+/* estoque */
+.est-topo{display:grid;gap:10px;margin-top:14px}
+.est-topo .btn svg{width:20px;height:20px;flex:none}
+.est-ok{display:flex;align-items:center;gap:8px;padding:12px 14px;border-radius:14px;background:var(--ok-bg);color:var(--ok);font-weight:700;font-size:14.5px}
+.est-ok svg{width:20px;height:20px;flex:none}
+.card.est{margin-top:12px;display:grid;gap:10px}
+.est-t{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}
+.est-t b{font-size:17px;font-weight:800;color:var(--teal-d);overflow-wrap:anywhere;min-width:0}
+.pil{display:inline-block;font-size:12px;font-weight:800;border-radius:99px;padding:3px 10px;white-space:nowrap;background:var(--ok-bg);color:var(--ok)}
+.pil.warn{background:var(--warn-bg);color:var(--warn)}
+.pil.bad{background:var(--bad-bg);color:var(--bad)}
+.est-q{font-size:15px;color:var(--muted)}
+.est-q b{font-size:26px;font-weight:800;color:var(--ink);margin-right:3px;font-variant-numeric:tabular-nums}
+.est-lotes{list-style:none;display:grid;gap:6px}
+.est-lotes li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;background:var(--cream);border-radius:12px;padding:8px 12px;font-size:14px}
+.est-lotes li b{font-weight:800;white-space:nowrap}
+.est-lotes li small{grid-column:1;color:var(--muted);font-size:12.5px}
+.est-lotes li.venc{background:var(--bad-bg)}
+.est-lotes li.venc small{color:var(--bad);font-weight:700}
+.est-lotes li.perto small{color:var(--warn);font-weight:700}
+.sheet .lotes-op{display:grid;gap:8px}
+.sheet .lote-op{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;width:100%;text-align:left;padding:10px 12px;border-radius:14px;border:2px solid var(--line);background:#fff;font:inherit;color:inherit}
+.sheet .lote-op[aria-pressed=true]{border-color:var(--teal);background:#E9F4F1}
+.sheet .lote-op b{font-size:15px}
+.sheet .lote-op small{grid-column:1;font-size:12.5px;color:var(--muted)}
+.sheet .lote-op .q{grid-row:1/3;grid-column:2;font-weight:800;white-space:nowrap}
+.sheet .lote-op.venc small{color:var(--bad);font-weight:700}
+.sheet .mov{list-style:none;display:grid;font-size:14px}
+.sheet .mov li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;border-top:1px solid var(--line)}
+.sheet .mov li:first-child{border-top:0}
+.sheet .mov small{color:var(--muted);font-size:12.5px}
+.sheet .mov .m-e{color:var(--ok);font-weight:800;white-space:nowrap}
+.sheet .mov .m-s{color:var(--warn);font-weight:800;white-space:nowrap}
+/* supervisão */
+.sup-g{margin-top:6px;display:grid;gap:10px}
+.sup-item{background:#fff;border:1px solid var(--line);border-left:5px solid var(--line);border-radius:16px;padding:13px 14px;display:grid;gap:4px}
+.sup-item.grave{border-left-color:var(--bad);background:linear-gradient(90deg,#FFF7F6,#fff 60%)}
+.sup-item.atencao{border-left-color:var(--peach)}
+.sup-item.info{border-left-color:#7BE0CC}
+.sup-item b{font-size:15.5px;color:var(--ink)}
+.sup-item .sup-i{font-size:13px;font-weight:700;color:var(--teal)}
+.sup-item p{font-size:14.5px;color:var(--muted)}
+.sup-item .sup-c{color:var(--ink);background:var(--cream);border-radius:10px;padding:8px 10px;margin-top:4px;font-size:14px}
+.sup-pe{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:14px;font-size:13px;color:var(--muted)}
+.sup-pe .btn{min-height:42px;font-size:14px}
+.ini-sup{display:flex;align-items:center;gap:12px;width:100%;margin-top:16px;padding:12px 14px;border-radius:16px;border:1.5px solid #F2C7C2;background:#FFF7F6;color:var(--bad);font:inherit;font-weight:700;font-size:14.5px;text-align:left}
+.ini-sup[hidden]{display:none}
+.ini-sup svg{width:22px;height:22px;flex:none}
+.ini-sup span{flex:1;min-width:0}
+/* ficha e perfil das clientes */
+.card.ficha{margin-top:14px}
+.ficha .label:first-child{margin-top:0}
+.ficha .chips .chip{flex:0 1 auto;min-width:0;padding:8px 12px}
+.ficha-outro{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:2px}
+.ficha-outro .btn{min-height:52px}
+.ficha textarea{min-height:84px}
+.ficha .nota{font-size:13px;color:var(--muted);margin-top:10px}
+#fichaSalvar{margin-top:14px;width:100%}
+.cli-pf{font-size:13px;color:var(--teal-d);background:#EEF7F5;border-radius:10px;padding:6px 10px;line-height:1.4}
+.pf-prog{height:10px;border-radius:99px;background:#E3F0ED;overflow:hidden;margin-top:10px}
+.pf-prog i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--teal),#167469)}
+/* sugestão de vídeo */
+.vid{margin-top:18px;border-radius:20px;padding:16px;background:linear-gradient(150deg,#fff 35%,#FDF1E6);border:1px solid var(--line);box-shadow:0 6px 20px rgba(11,95,89,.06)}
+.vid[hidden]{display:none}
+.vid-top{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center}
+.vid-ic{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:var(--peach-l);color:var(--teal-d)}
+.vid-ic svg{width:24px;height:24px}
+.vid-l{display:block;font-size:12px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted)}
+.vid-top b{display:block;font-family:Cormorant,Georgia,serif;font-weight:700;font-size:21px;line-height:1.2;color:var(--teal-d)}
+.vid>p{font-size:14.5px;color:var(--muted);margin-top:8px}
+.vid .row{margin-top:12px}
+.vid-mais{list-style:none;display:grid;gap:8px;margin-top:12px}
+.vid-mais[hidden]{display:none}
+.vid-mais button{display:grid;grid-template-columns:minmax(0,1fr) 18px;align-items:center;gap:8px;width:100%;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line);background:#fff;font:inherit;font-weight:700;font-size:14.5px;color:var(--ink);text-align:left}
+.vid-mais svg{width:18px;height:18px;color:var(--muted)}
+.vd{display:grid;gap:12px;margin-top:14px}
+.vd .card h3{font-size:15px;font-weight:800;color:var(--teal);margin-bottom:6px;display:flex;align-items:center;gap:8px}
+.vd .card h3 svg{width:20px;height:20px;flex:none}
+.vd .card p,.vd .card li{font-size:15px;line-height:1.5}
+.vd ol,.vd ul{margin-left:20px;display:grid;gap:6px}
+.vd .vd-mini{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.vd .vd-mini .card{padding:12px 14px}
+.vd .limpa{background:#EEF7F5;border-color:#CFE5E0}
+.vd .calma{text-align:center;font-family:Cormorant,Georgia,serif;font-style:italic;font-size:19px;color:var(--teal-d);padding:6px 0 2px}
+.sheet .cx-no{color:var(--ok);font-weight:700}
+.cli-acoes>button:disabled{opacity:.4;cursor:default}
+@media (max-width:360px){.cx-kpi{grid-template-columns:1fr 1fr}.cx-kpi div:last-child{grid-column:1/-1}.vd .vd-mini{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -566,7 +696,10 @@ button.ola-chip{cursor:pointer}
     <div id="retornos"></div>
     </div>
 
+    <button class="ini-sup" type="button" id="iniSup" data-ir="supervisao" hidden></button>
     <div class="atalhos"><button class="btn ghost" type="button" data-ir="agenda" data-abrir-form>Abrir novos horários</button><button class="btn ghost" type="button" data-ir="enviar">Enviar horários para uma cliente</button><button class="btn ghost" type="button" data-acao="story" data-quando="hoje">Story: horários livres de hoje</button><a class="btn ghost ver-site" data-como-cliente href="../?o=painel#agendar" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Visualizar agenda como cliente</a></div>
+
+    <div class="vid" id="blocoVid" hidden></div>
 
     <div class="sug" id="blocoSug" hidden>
       <div class="sug-top"><span class="sug-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z"/></svg></span><div><h2>Sugestões de alterações</h2><p>Teve uma ideia ou quer mudar algo no app? Conta aqui 💚</p></div></div>
@@ -640,10 +773,14 @@ button.ola-chip{cursor:pointer}
     </section>
 
     <section class="aba" data-aba="mais" hidden>
-    <div class="aba-topo"><h2 class="aba-t">Mais</h2><p>Seus números, clientes, preços, histórico, segurança e ajuda.</p></div>
+    <div class="aba-topo"><h2 class="aba-t">Mais</h2><p>Números, caixa, estoque, clientes, preços, segurança e ajuda.</p></div>
     <div class="lista">
         <button type="button" data-ir="numeros"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="li-tx"><b>Seus números</b><small>Atendimentos, faturamento e meta do mês</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" data-ir="clientes"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c1-4 4-6 7-6s6 2 7 6"/><path d="M16 4a4 4 0 0 1 0 8M22 21c-.5-2.5-2-4.3-4-5.3"/></svg></span><span class="li-tx"><b>Clientes</b><small>Ficha de cada cliente: última vez, próximo horário e anotações</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" data-ir="clientes"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c1-4 4-6 7-6s6 2 7 6"/><path d="M16 4a4 4 0 0 1 0 8M22 21c-.5-2.5-2-4.3-4-5.3"/></svg></span><span class="li-tx"><b>Clientes</b><small>Ficha de cada cliente: última vez, próximo horário e o que ela procura</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" data-ir="perfil"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V10M9 21V4M15 21v-8M21 21v-5"/></svg></span><span class="li-tx"><b>Perfil das clientes</b><small>Resumo do que você anotou nas fichas</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" data-ir="caixa"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="13" rx="3"/><path d="M16 12.5h2M2 10h20"/><path d="M6 6l9-3 1.2 3"/></svg></span><span class="li-tx"><b>Caixa</b><small>Entradas, saídas e saldo</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" data-ir="estoque"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg></span><span class="li-tx"><b>Estoque</b><small>Produtos e materiais, com lote e validade</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" data-ir="supervisao" id="mSup"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span><span class="li-tx"><b>Supervisão <span class="badge" id="nSup" hidden></span></b><small id="mSupT">Confere o estoque e o caixa e avisa o que olhar</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="servicos"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4L13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><span class="li-tx"><b>Serviços e preços</b><small>O que aparece no site para a cliente escolher</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="profissionais" id="mProf" hidden><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><circle cx="16.5" cy="9" r="3"/><path d="M1.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M14.5 14.6c3.4-.6 6.4 1.2 7.5 5.4"/></svg></span><span class="li-tx"><b>Profissionais</b><small>Quem atende no salão e o que cada uma pode ver</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="historico"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="li-tx"><b>Histórico</b><small>Tudo o que aconteceu na agenda</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -683,6 +820,54 @@ button.ola-chip{cursor:pointer}
       <li>Quando a cliente não veio, o atendimento aparece na lista, mas fica fora da conta.</li>
       <li><b>Tudo</b> mostra desde a inauguração. Em <b>Período</b>, você escolhe o primeiro e o último dia.</li>
     </ul></details>
+    </section>
+
+    <section class="aba" data-aba="caixa" hidden>
+    <button class="voltar" type="button" data-ir="mais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Mais</button>
+    <div class="aba-topo fat-topo"><div><h2 class="aba-t">Caixa</h2><p>O dinheiro que entra e o que sai. Só você vê.</p></div><span id="cxOlho"></span></div>
+    <div id="cxRes"><p class="vazio">Carregando…</p></div>
+    <details class="ajuda"><summary>Como funciona</summary><ul>
+      <li><b>Entrada</b> é o dinheiro que entrou: um atendimento pago ou outra coisa (por exemplo, a venda de um produto).</li>
+      <li>Quando um atendimento já aconteceu, ele aparece em <b>Atendimentos para lançar</b>. É só tocar em Lançar: nome, procedimento e valor já vêm prontos.</li>
+      <li><b>Saída</b> é o que você pagou: material, produto, conta, aluguel.</li>
+      <li>Para mudar ou apagar, toque no lançamento. O painel sempre pede para confirmar e guarda o antes e o depois.</li>
+    </ul></details>
+    </section>
+
+    <section class="aba" data-aba="estoque" hidden>
+    <button class="voltar" type="button" data-ir="mais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Mais</button>
+    <div class="aba-topo"><h2 class="aba-t">Estoque</h2><p>Produtos e materiais, com lote e validade.</p></div>
+    <div id="estRes"><p class="vazio">Carregando…</p></div>
+    <details class="ajuda"><summary>Como funciona</summary><ul>
+      <li>Cadastre cada produto uma vez (nome e a quantidade mínima que você quer ter).</li>
+      <li><b>Entrada</b>: quando chega produto. Anote o lote e a validade que estão na embalagem.</li>
+      <li><b>Saída</b>: quando usa, joga fora ou perde. Escolha de qual lote saiu.</li>
+      <li>O painel não deixa o estoque ficar negativo nem salvar lote sem validade. A <b>Supervisão</b> confere tudo sozinha.</li>
+    </ul></details>
+    </section>
+
+    <section class="aba" data-aba="supervisao" hidden>
+    <button class="voltar" type="button" id="supVoltar" data-ir="mais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span id="supVoltarT">Mais</span></button>
+    <div class="aba-topo"><h2 class="aba-t">Supervisão</h2><p>O painel confere o estoque e o caixa sozinho e avisa aqui o que precisa de atenção.</p></div>
+    <div id="supRes"><p class="vazio">Conferindo…</p></div>
+    </section>
+
+    <section class="aba" data-aba="perfil" hidden>
+    <button class="voltar" type="button" data-ir="mais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Mais</button>
+    <div class="aba-topo"><h2 class="aba-t">Perfil das clientes</h2><p>Feito só com o que você anotou nas fichas.</p></div>
+    <div id="pfRes"><p class="vazio">Carregando…</p></div>
+    </section>
+
+    <section class="aba" data-aba="ficha" hidden>
+    <button class="voltar" type="button" data-ir="clientes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Clientes</button>
+    <div class="aba-topo"><h2 class="aba-t">Ficha da cliente</h2><p id="fichaSub"></p></div>
+    <div id="fichaCorpo"></div>
+    </section>
+
+    <section class="aba" data-aba="video" hidden>
+    <button class="voltar" type="button" data-ir="inicio"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Início</button>
+    <div class="aba-topo"><span class="vid-l">Ideia de vídeo</span><h2 class="aba-t" id="vidTit"></h2></div>
+    <div id="vidCorpo"></div>
     </section>
 
     <section class="aba" data-aba="retorno" hidden>

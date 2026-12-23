@@ -759,11 +759,151 @@ for (const [rotulo, extras] of [['antes da atualização 2', []], ['depois da at
   ok(new Set((await comoQ(SANDRA, `select public.faturamento(${faixa}) j`))[0].j.linhas.map((r) => r.profissional)).size === 2, 'faturamento detalhado: a sócia vê o de todas juntas');
   ok((await comoQ(SANDRA, `select public.faturamento(${faixa}, 'bia') j`))[0].j.linhas.map((r) => r.nome).join() === 'Teste Bia', 'faturamento detalhado: ou só o de uma profissional');
 
+  // ---------- caixa, estoque com lote e validade, supervisão, ficha da cliente e vídeos ----------
+  {
+    const hoje = (await nq(`select (public.agora_sp())::date::text d`))[0].d;
+    const dmais = async (n) => (await nq(`select ((public.agora_sp())::date + $1::int)::text d`, [n]))[0].d;
+    const r1 = async (email, sql, params) => (await comoQ(email, sql, params))[0].j;
+    const lancar = (email, tipo, data, desc, valor, cat = null, forma = null, hid = null, prof = null) =>
+      r1(email, `select public.caixa_lancar($1, $2::date, $3, $4, $5, $6, $7, $8) j`, [tipo, data, desc, valor, cat, forma, hid, prof]);
+    const resumo = (email, prof = null, mes = null) => r1(email, `select public.caixa_resumo($1::date, $2) j`, [mes, prof]);
+    // um atendimento da Amanda que já aconteceu (ontem) e um da Bia
+    await nq(`alter table horarios disable trigger trg_horario_passado`);
+    await nq(`insert into horarios (data, hora, status, nome, telefone, servico, profissional, pedido_em, valor) values
+      ((public.agora_sp())::date - 1, '10:00', 'confirmado', 'Ana Caixa', '11955550101', 'Limpeza de pele', 'amanda', now(), 75),
+      ((public.agora_sp())::date - 1, '11:30', 'confirmado', 'Bela Faltou', '11955550102', 'Limpeza de pele', 'amanda', now(), 75),
+      ((public.agora_sp())::date - 2, '15:00', 'confirmado', 'Cida Bia', '11955550103', 'Massagem', 'bia', now(), 90)`);
+    await nq(`alter table horarios enable trigger trg_horario_passado`);
+    await nq(`update horarios set faltou = true where nome = 'Bela Faltou'`);
+    const hAna = (await nq(`select id from horarios where nome = 'Ana Caixa'`))[0].id;
+    const hBela = (await nq(`select id from horarios where nome = 'Bela Faltou'`))[0].id;
+    const hCida = (await nq(`select id from horarios where nome = 'Cida Bia'`))[0].id;
+    const futuro = (await nq(`select id from horarios where profissional = 'amanda' and status = 'confirmado' and data > (public.agora_sp())::date limit 1`))[0]?.id;
+
+    let p0 = await resumo(EMAIL_ADMIN, 'amanda');
+    ok(p0.pendentes.some((x) => x.id === hAna && Number(x.valor) === 75) && !p0.pendentes.some((x) => x.id === hBela), 'caixa: atendimento feito aparece em "para lançar" com o valor; quem não veio fica de fora');
+    const ent = await lancar(EMAIL_ADMIN, 'entrada', await dmais(-1), 'Limpeza de pele · Ana', 75, 'Atendimento', 'pix', hAna);
+    ok(ent.r === 'ok', 'caixa: a entrada é lançada a partir do atendimento');
+    ok((await lancar(EMAIL_ADMIN, 'entrada', await dmais(-1), 'de novo', 75, null, 'pix', hAna)).r === 'duplicado', 'caixa: o mesmo atendimento não entra duas vezes');
+    ok((await lancar(EMAIL_ADMIN, 'entrada', await dmais(-1), 'faltou', 75, null, 'pix', hBela)).r === 'atendimento' && (!futuro || (await lancar(EMAIL_ADMIN, 'entrada', hoje, 'futuro', 75, null, 'pix', futuro)).r === 'atendimento'), 'caixa: atendimento em que a cliente não veio (ou que ainda vai acontecer) não entra');
+    ok((await lancar(EMAIL_ADMIN, 'saida', await dmais(-1), 'saída de atendimento', 75, null, null, hAna)).r === 'atendimento', 'caixa: um atendimento só vira entrada, nunca saída');
+    const sai = await lancar(EMAIL_ADMIN, 'saida', hoje, 'Algodão e luvas', 48.5, 'Material', 'pix');
+    const man = await lancar(EMAIL_ADMIN, 'entrada', hoje, 'Venda de protetor solar', 30, 'Venda', 'dinheiro');
+    ok(sai.r === 'ok' && man.r === 'ok', 'caixa: saída e entrada manuais');
+    ok((await lancar(EMAIL_ADMIN, 'saida', hoje, 'x', 0)).r === 'dados' && (await lancar(EMAIL_ADMIN, 'saida', hoje, 'x', -10)).r === 'dados' && (await lancar(EMAIL_ADMIN, 'saida', hoje, '   ', 10)).r === 'dados' && (await lancar(EMAIL_ADMIN, 'troca', hoje, 'x', 10)).r === 'dados' && (await lancar(EMAIL_ADMIN, 'saida', hoje, 'x', 10, null, 'cheque')).r === 'dados', 'caixa: valor zero ou negativo, descrição vazia, tipo ou forma estranhos são recusados');
+    ok((await lancar(EMAIL_ADMIN, 'saida', await dmais(1), 'amanhã', 10)).r === 'data', 'caixa: lançamento com data no futuro é recusado');
+    p0 = await resumo(EMAIL_ADMIN, 'amanda');
+    ok(Number(p0.saldo) === 56.5 && Number(p0.saidas_mes) >= 48.5 && p0.lancamentos.length >= 2 && !p0.pendentes.some((x) => x.id === hAna), `caixa: saldo = entradas − saídas (75 + 30 − 48,50 = 56,50) e o atendimento lançado sai de "para lançar" (veio ${p0.saldo})`);
+    // editar e apagar, com histórico
+    ok((await r1(EMAIL_ADMIN, `select public.caixa_editar($1, $2::date, $3, $4, $5, $6) j`, [sai.id, hoje, 'Algodão e luvas', 52, 'Material', 'pix'])).r === 'ok', 'caixa: editar o valor de uma saída');
+    ok((await r1(EMAIL_ADMIN, `select public.caixa_editar($1, $2::date, $3, $4, $5, $6) j`, [sai.id, hoje, 'Algodão e luvas', 52, 'Material', 'pix'])).r === 'igual', 'caixa: salvar sem mudar nada não cria histórico à toa');
+    ok((await r1(EMAIL_ADMIN, `select public.caixa_apagar($1) j`, [man.id])).r === 'ok' && (await r1(EMAIL_ADMIN, `select public.caixa_apagar($1) j`, [man.id])).r === 'sem_acesso', 'caixa: apagar um lançamento (e não dá para apagar duas vezes)');
+    p0 = await resumo(EMAIL_ADMIN, 'amanda');
+    ok(Number(p0.saldo) === 23 && !p0.lancamentos.some((x) => x.id === man.id) && p0.lancamentos.find((x) => x.id === sai.id)?.mudado === true, 'caixa: o apagado sai do saldo (75 − 52 = 23) e o editado vem marcado');
+    const hs = await r1(EMAIL_ADMIN, `select public.historico_de($1) j`, [sai.id]);
+    ok(hs.map((h) => h.acao).join() === 'criou,mudou' && Number(hs[1].antes.valor) === 48.5 && Number(hs[1].depois.valor) === 52 && hs[1].quem === EMAIL_ADMIN, 'caixa: o histórico guarda quem mudou, o antes (R$ 48,50) e o depois (R$ 52)');
+    ok((await r1(EMAIL_ADMIN, `select public.historico_de($1) j`, [man.id])).map((h) => h.acao).join() === 'criou,apagou', 'caixa: o histórico guarda também o que foi apagado');
+    await r1(EMAIL_ADMIN, `select public.caixa_apagar($1) j`, [ent.id]);
+    ok((await lancar(EMAIL_ADMIN, 'entrada', await dmais(-1), 'Limpeza de pele · Ana', 70, null, 'pix', hAna)).r === 'ok', 'caixa: apagada a entrada do atendimento, dá para lançar de novo (com o valor certo)');
+    // quem vê o quê
+    ok((await lancar(BIA, 'entrada', await dmais(-1), 'x', 75, null, null, hAna)).r === 'sem_acesso' && (await lancar(BIA, 'saida', hoje, 'x', 10, null, null, null, 'amanda')).r === 'sem_acesso', 'caixa: a parceira não lança no caixa da Amanda');
+    ok((await r1(BIA, `select public.caixa_editar($1, $2::date, $3, $4, $5, $6) j`, [sai.id, hoje, 'x', 1, null, null])).r === 'sem_acesso' && (await r1(BIA, `select public.caixa_apagar($1) j`, [sai.id])).r === 'sem_acesso' && (await r1(BIA, `select public.historico_de($1) j`, [sai.id])) === null, 'caixa: a parceira não muda, não apaga e não vê o histórico da Amanda');
+    ok((await lancar(BIA, 'entrada', await dmais(-2), 'Massagem · Cida', 90, null, 'pix', hCida)).r === 'ok', 'caixa: a parceira lança o atendimento dela');
+    const rb = await resumo(BIA, 'amanda');
+    ok(Number(rb.saldo) === 90 && rb.lancamentos.every((x) => x.profissional === 'bia') && rb.pendentes.every((x) => x.profissional === 'bia'), 'caixa: a parceira (mesmo pedindo o da Amanda) só vê o caixa dela');
+    ok(Number((await resumo(SANDRA)).saldo) === 108, 'caixa: a sócia vê o caixa de todas juntas (Amanda 70 − 52 + Bia 90 = 108)');
+    ok(!!(await tentaQ(null, `select public.caixa_resumo()`)).erro && (await comoQ('outra@pessoa.com', `select public.caixa_resumo() j`))[0].j === null, 'caixa: visitante e outra conta não veem nada');
+    ok(!!(await tentaQ(BIA, `select * from caixa`)).erro && !!(await tentaQ(EMAIL_ADMIN, `insert into caixa (profissional, tipo, data, descricao, valor) values ('amanda', 'entrada', current_date, 'x', 1)`)).erro && !!(await tentaQ(EMAIL_ADMIN, `select * from auditoria`)).erro, 'caixa: as tabelas não abrem direto, nem para quem está logada (só pelo painel)');
+
+    // estoque
+    const prod = (email, id, nome, un, min, prof = null) => r1(email, `select public.produto_salvar($1, $2, $3, $4, $5) j`, [id, nome, un, min, prof]);
+    const entrada = (email, pid, lote, val, qtd, data, mot) => r1(email, `select public.estoque_entrada($1, $2, $3::date, $4, $5::date, $6) j`, [pid, lote, val, qtd, data, mot]);
+    const saida = (email, pid, lid, qtd, data, mot) => r1(email, `select public.estoque_saida($1, $2, $3, $4::date, $5) j`, [pid, lid, qtd, data, mot]);
+    const lista = async (email, prof = null) => (await r1(email, `select public.estoque_lista($1) j`, [prof])).produtos;
+    const sup = async (email, prof = null) => r1(email, `select public.supervisao($1) j`, [prof]);
+    const pA = await prod(EMAIL_ADMIN, null, 'Algodão', 'pacote', 2);
+    ok(pA.r === 'ok', 'estoque: cadastra um produto (nome, unidade e mínimo)');
+    ok((await prod(EMAIL_ADMIN, null, 'algodão', 'un', 1)).r === 'repetido' && (await prod(EMAIL_ADMIN, null, 'Luva', 'caixa', -1)).r === 'dados' && (await prod(EMAIL_ADMIN, null, '  ', 'un', 1)).r === 'dados', 'estoque: nome repetido, mínimo negativo ou nome vazio são recusados');
+    const v200 = await dmais(200);
+    const e1 = await entrada(EMAIL_ADMIN, pA.id, 'L-01', v200, 5, hoje, 'Compra');
+    ok(e1.r === 'ok', 'estoque: entrada com lote e validade');
+    ok((await entrada(EMAIL_ADMIN, pA.id, 'L-02', null, 5, hoje, 'Compra')).r === 'lote' && (await entrada(EMAIL_ADMIN, pA.id, '  ', v200, 5, hoje, 'Compra')).r === 'lote', 'estoque: lote novo sem validade ou sem código não é salvo');
+    ok((await entrada(EMAIL_ADMIN, pA.id, 'L-01', v200, 0, hoje, 'Compra')).r === 'dados' && (await entrada(EMAIL_ADMIN, pA.id, 'L-01', v200, -3, hoje, 'Compra')).r === 'dados' && (await entrada(EMAIL_ADMIN, pA.id, 'L-01', v200, 3, hoje, '')).r === 'dados', 'estoque: quantidade zero ou negativa, ou sem motivo, é recusada');
+    const vOutra = await entrada(EMAIL_ADMIN, pA.id, 'l-01', await dmais(100), 1, hoje, 'Compra');
+    ok(vOutra.r === 'validade_diferente' && vOutra.validade === v200, 'estoque: o mesmo lote com outra validade é recusado (avisa a validade cadastrada)');
+    ok((await entrada(EMAIL_ADMIN, pA.id, 'L-01', null, 2, hoje, 'Compra')).r === 'ok', 'estoque: entrada num lote que já existe soma na quantidade');
+    let lA = (await lista(EMAIL_ADMIN, 'amanda')).find((x) => x.id === pA.id);
+    ok(Number(lA.total) === 7 && lA.lotes.length === 1 && Number(lA.lotes[0].quantidade) === 7 && lA.lotes[0].validade === v200, 'estoque: a lista mostra o total, o lote, a validade e a quantidade (7)');
+    const lote1 = lA.lotes[0].id;
+    ok((await saida(EMAIL_ADMIN, pA.id, lote1, 3, hoje, 'Uso em atendimento')).r === 'ok', 'estoque: saída de um lote cadastrado');
+    const semSaldo = await saida(EMAIL_ADMIN, pA.id, lote1, 10, hoje, 'Uso em atendimento');
+    ok(semSaldo.r === 'sem_saldo' && Number(semSaldo.tem) === 4, 'estoque: não deixa sair mais do que tem (o estoque nunca fica negativo)');
+    ok((await saida(EMAIL_ADMIN, pA.id, lote1, 1, await dmais(1), 'Uso')).r === 'data', 'estoque: saída com data no futuro é recusada');
+    const pB = await prod(EMAIL_ADMIN, null, 'Máscara calmante', 'un', 0);
+    const eB = await entrada(EMAIL_ADMIN, pB.id, 'M-9', await dmais(10), 4, hoje, 'Compra');
+    ok((await saida(EMAIL_ADMIN, pA.id, eB.lote, 1, hoje, 'Uso')).r === 'lote_errado', 'estoque: saída de um lote de outro produto é recusada');
+    ok(!!(await tenta(nq(`update lotes set quantidade = -1 where id = $1`, [lote1]))).erro && !!(await tenta(nq(`insert into lotes (produto_id, codigo, validade) values ($1, 'SEM-VAL', null)`, [pA.id]))).erro, 'estoque: o banco não aceita quantidade negativa nem lote sem validade, nem por fora do painel');
+    // supervisão
+    let av = await sup(EMAIL_ADMIN, 'amanda');
+    ok(av.some((a) => a.tipo === 'vence' && /Máscara calmante/.test(a.item) && /Vence em 10 dias/.test(a.titulo)), 'supervisão: lote que vence em 10 dias aparece com "Vence em 10 dias"');
+    ok(!av.some((a) => a.tipo === 'minimo' && /Algodão/.test(a.item)), 'supervisão: com 4 pacotes (mínimo 2), o algodão não aparece como abaixo do mínimo');
+    await saida(EMAIL_ADMIN, pA.id, lote1, 3, hoje, 'Uso em atendimento');
+    av = await sup(EMAIL_ADMIN, 'amanda');
+    ok(av.some((a) => a.tipo === 'minimo' && /Algodão/.test(a.item) && /Tem 1 pacote; o mínimo é 2/.test(a.detalhe)), 'supervisão: abaixo do mínimo (tem 1, mínimo 2), em linguagem simples');
+    const pC = await prod(EMAIL_ADMIN, null, 'Sabonete facial', 'frasco', 1);
+    const eC = await entrada(EMAIL_ADMIN, pC.id, 'S-1', await dmais(-5), 2, hoje, 'Estoque antigo');
+    await saida(EMAIL_ADMIN, pC.id, eC.lote, 1, hoje, 'Uso em atendimento');
+    await entrada(EMAIL_ADMIN, pB.id, 'M-9', null, 1, hoje, 'Compra');
+    await entrada(EMAIL_ADMIN, pB.id, 'M-9', null, 1, hoje, 'Compra');
+    av = await sup(EMAIL_ADMIN, 'amanda');
+    ok(av.some((a) => a.nivel === 'grave' && a.tipo === 'vencido' && /Sabonete facial/.test(a.item) && /Separe/.test(a.conferir)), 'supervisão: lote vencido ainda no estoque é grave, com o que fazer');
+    ok(av.some((a) => a.tipo === 'usou_vencido' && /Sabonete/.test(a.item)), 'supervisão: saída de lote vencido que não foi descarte');
+    ok(av.some((a) => a.tipo === 'duplicado' && /Máscara/.test(a.item)), 'supervisão: lançamento repetido (duas entradas iguais seguidas)');
+    ok(!av.some((a) => ['nao_bate', 'alterado', 'negativo', 'lote_errado'].includes(a.tipo)), 'supervisão: com tudo feito pelo painel, as quantidades batem e nada foi mudado');
+    // alguém mexe por fora do painel
+    const mov = (await nq(`select id from estoque_mov where lote_id = $1 and tipo = 'entrada' order by criado_em limit 1`, [lote1]))[0].id;
+    await nq(`update estoque_mov set quantidade = 50 where id = $1`, [mov]);
+    av = await sup(EMAIL_ADMIN, 'amanda');
+    ok(av.some((a) => a.nivel === 'grave' && a.tipo === 'alterado' && /Algodão/.test(a.item)) && av.some((a) => a.nivel === 'grave' && a.tipo === 'nao_bate' && /Algodão/.test(a.item) && /registrado 1/.test(a.detalhe)), 'supervisão: movimento mudado depois de salvo e quantidade que não bate aparecem como graves');
+    await nq(`update estoque_mov set quantidade = 5 where id = $1`, [mov]);
+    ok((await r1(EMAIL_ADMIN, `select public.lote_editar($1, $2, $3::date) j`, [eB.lote, 'M-9', await dmais(40)])).r === 'ok', 'estoque: corrigir a validade de um lote');
+    av = await sup(EMAIL_ADMIN, 'amanda');
+    ok(av.some((a) => a.nivel === 'info' && a.tipo === 'lote_mudado' && /validade/.test(a.detalhe)), 'supervisão: a correção do lote fica registrada (só para saber)');
+    ok(av[0].nivel === 'grave' && av[av.length - 1].nivel === 'info', 'supervisão: os graves vêm primeiro');
+    await lancar(EMAIL_ADMIN, 'saida', hoje, 'Conta de luz', 80, 'Conta', 'pix');
+    await lancar(EMAIL_ADMIN, 'saida', hoje, 'Conta de luz', 80, 'Conta', 'pix');
+    ok((await sup(EMAIL_ADMIN, 'amanda')).some((a) => a.tipo === 'caixa_duplicado' && /Conta de luz/.test(a.detalhe)) && (await sup(EMAIL_ADMIN, 'amanda')).some((a) => a.tipo === 'caixa_mudado'), 'supervisão: confere também o caixa (lançamento repetido e lançamento mudado)');
+    // quem vê o quê
+    ok((await entrada(BIA, pA.id, 'L-01', null, 1, hoje, 'Compra')).r === 'sem_acesso' && (await saida(BIA, pA.id, lote1, 1, hoje, 'Uso')).r === 'sem_acesso' && (await prod(BIA, pA.id, 'Algodão', 'un', 1)).r === 'sem_acesso', 'estoque: a parceira não mexe no estoque da Amanda');
+    const pBia = await prod(BIA, null, 'Óleo de massagem', 'frasco', 1, 'amanda');
+    ok(pBia.r === 'sem_acesso', 'estoque: a parceira não cadastra produto em nome da Amanda');
+    ok((await prod(BIA, null, 'Óleo de massagem', 'frasco', 1)).r === 'ok' && (await lista(BIA, 'amanda')).every((x) => x.profissional === 'bia') && (await sup(BIA, 'amanda')).every((a) => !/Algodão|Máscara|Sabonete/.test(a.item)), 'estoque: a parceira só vê o estoque e a supervisão dela');
+    ok((await lista(SANDRA)).length >= 4, 'estoque: a sócia vê o estoque de todas');
+    ok(!!(await tentaQ(null, `select public.estoque_lista()`)).erro && !!(await tentaQ(null, `select public.supervisao()`)).erro && !!(await tentaQ(BIA, `select * from produtos`)).erro && !!(await tentaQ(BIA, `select * from estoque_mov`)).erro, 'estoque: visitante não vê nada e as tabelas não abrem direto');
+    ok((await r1(EMAIL_ADMIN, `select public.produto_arquivar($1) j`, [pB.id])).r === 'tem_estoque', 'estoque: produto com estoque não sai da lista');
+
+    // ficha (perfil) da cliente
+    const ficha = (email, chave, faixa, procura, conheceu, pref, obs, prof = null) =>
+      r1(email, `select public.salvar_ficha($1, $2, $3, $4, $5, $6, $7) j`, [chave, faixa, procura, conheceu, pref, obs, prof]);
+    ok((await ficha(EMAIL_ADMIN, '11955550101', '25-34', ['Dormir melhor', 'Aliviar dores', 'Dormir melhor'], 'Instagram', 'Prefere sábado de manhã', 'Pele sensível')).r === 'ok', 'ficha: salva faixa de idade, o que procura, como conheceu, preferências e observações');
+    const cliA = (await r1(EMAIL_ADMIN, `select public.clientes_resumo('amanda') j`)).find((c) => c.chave === '11955550101');
+    ok(cliA && cliA.faixa_idade === '25-34' && cliA.procura.sort().join() === 'Aliviar dores,Dormir melhor' && cliA.conheceu === 'Instagram' && cliA.preferencias === 'Prefere sábado de manhã' && cliA.obs === 'Pele sensível', 'ficha: a lista de clientes traz a ficha (sem repetir o mesmo "o que procura")');
+    ok((await ficha(EMAIL_ADMIN, '11955550101', '20-30', [], null, null, null)).r === 'dados', 'ficha: faixa de idade fora da lista é recusada');
+    ok((await ficha(BIA, '11955550101', '25-34', [], null, null, null, 'amanda')).r === 'sem_acesso', 'ficha: a parceira não mexe na ficha das clientes da Amanda');
+
+    // ideias de vídeo
+    const vids = await r1(EMAIL_ADMIN, `select public.videos_ideias() j`);
+    ok(vids.length === 12 && vids.every((v) => v.tema && v.porque && v.roteiro.length >= 3 && v.angulo && v.luz && v.som && v.duracao && v.comeco), 'vídeos: 12 ideias, cada uma com tema, por quê, roteiro, ângulo, luz, som, duração e começo');
+    ok(!/coren|r\$|promo|desconto|agende|agendar|\bvagas?\b|agulha|preço/i.test(JSON.stringify(vids)), 'vídeos: nenhuma ideia fala de COREN, preço, promoção, vaga ou chamada para agendar');
+    ok(!!(await tentaQ(null, `select public.videos_ideias()`)).erro && (await comoQ('outra@pessoa.com', `select public.videos_ideias() j`))[0].j === null && !!(await tentaQ(BIA, `select * from videos_ideias`)).erro, 'vídeos: só quem entra no painel vê as ideias');
+  }
+
   // a atualização roda de novo sem estragar nada
   const rr = await tenta(sal.db.exec(fs.readFileSync(path.join(RAIZ, 'supabase/atualizacao.sql'), 'utf8')));
   ok(!rr.erro && (await nq(`select count(*)::int n from profissionais`))[0].n === 3 && (await nq(`select recurso from servicos where id = 'limpeza'`))[0].recurso === 'maca', 'rodar a atualização de novo mantém as profissionais e os recursos' + (rr.erro ? ': ' + rr.erro : ''));
   ok((await comoQ(BIA, `select profissional from horarios`)).every((r) => r.profissional === 'bia'), 'e as regras de acesso continuam valendo');
   ok((await nq(`select count(*)::int n from retornos`))[0].n === 3 && (await nq(`select count(*)::int n from retornos where mensagem is not null`))[0].n === 1, 'rodar a atualização de novo mantém os retornos (e as mensagens)');
+  ok((await nq(`select count(*)::int n from caixa`))[0].n >= 7 && (await nq(`select sum(quantidade)::numeric q from lotes l join produtos p on p.id = l.produto_id where p.nome = 'Algodão'`))[0].q == 1 && (await nq(`select faixa_idade from clientes where chave = '11955550101'`))[0].faixa_idade === '25-34' && (await nq(`select count(*)::int n from auditoria`))[0].n > 5 && (await nq(`select count(*)::int n from videos_ideias`))[0].n === 12, 'rodar a atualização de novo mantém o caixa, o estoque, as fichas, o histórico e as ideias de vídeo');
   ok((await nq(`select count(*)::int n from sugestoes`))[0].n === 22 && (await nq(`select email from desenvolvedor`))[0].email === 'kevin@teste.com', 'rodar a atualização de novo mantém as sugestões e o e-mail do Kevin');
 }
 
