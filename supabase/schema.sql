@@ -2300,7 +2300,7 @@ begin
                min(h.data) as desde,
                max(h.data) as recente,
                array_agg(distinct h.profissional) as profissionais,
-               c.obs, c.faixa_idade, c.procura, c.conheceu, c.preferencias,
+               c.obs, c.nascimento, c.procura, c.conheceu, c.preferencias,
                (array_agg(h.id order by (h.status = 'confirmado' and not h.faltou and (h.data + h.hora::time) <= public.agora_sp()) desc, h.data desc, h.hora desc))[1] as ref,
                (array_agg(h.data order by (h.status = 'confirmado' and not h.faltou and (h.data + h.hora::time) <= public.agora_sp()) desc, h.data desc, h.hora desc))[1] as ref_data,
                (array_agg(ct.id))[1] as contato_id,
@@ -2311,10 +2311,10 @@ begin
           left join public.contatos ct on ct.telefone = h.telefone and ct.profissional = h.profissional
          where h.status in ('pedido', 'confirmado') and h.nome is not null and h.nome <> 'Marcado por fora'
            and (p_prof is null or h.profissional = p_prof)
-         group by k.chave, c.obs, c.faixa_idade, c.procura, c.conheceu, c.preferencias
+         group by k.chave, c.obs, c.nascimento, c.procura, c.conheceu, c.preferencias
         union all
         select ct.telefone, ct.nome, ct.telefone, 0::bigint, null::date, null::timestamp, null::text[], null::text, 0::bigint,
-               ct.criado_em::date, ct.criado_em::date, array[ct.profissional], c.obs, c.faixa_idade, c.procura, c.conheceu, c.preferencias, null::uuid, null::date, ct.id, ct.nome
+               ct.criado_em::date, ct.criado_em::date, array[ct.profissional], c.obs, c.nascimento, c.procura, c.conheceu, c.preferencias, null::uuid, null::date, ct.id, ct.nome
           from public.contatos ct
           left join public.clientes c on c.chave = ct.telefone and c.profissional = v_obs
          where (p_prof is null or ct.profissional = p_prof)
@@ -2846,16 +2846,25 @@ grant execute on function public.faturamento(date, date, text) to authenticated;
 create table if not exists public.auditoria (
   id bigint generated always as identity primary key,
   tabela text not null,
-  registro uuid not null,
+  registro uuid,          -- o item do caixa ou do estoque
+  chave text,             -- a ficha da cliente: 'profissional|chave'
   acao text not null check (acao in ('criou', 'mudou', 'apagou')),
   antes jsonb,
   depois jsonb,
   quem text,
-  em timestamptz not null default now()
+  em timestamptz not null default now(),
+  desfazer boolean not null default false,  -- esta linha é o próprio "desfazer"
+  desfeito_em timestamptz                   -- quando esta alteração foi desfeita
 );
+alter table public.auditoria alter column registro drop not null;
+alter table public.auditoria add column if not exists chave text;
+alter table public.auditoria add column if not exists desfazer boolean not null default false;
+alter table public.auditoria add column if not exists desfeito_em timestamptz;
 alter table public.auditoria enable row level security;
 revoke all on public.auditoria from anon, authenticated;
 create index if not exists auditoria_registro on public.auditoria (registro, em);
+create index if not exists auditoria_chave on public.auditoria (chave, em) where chave is not null;
+create index if not exists auditoria_em on public.auditoria (em);
 
 create or replace function public.audita()
 returns trigger
@@ -2866,16 +2875,19 @@ as $$
 declare
   v_novo jsonb := case when tg_op = 'DELETE' then null else to_jsonb(new) end;
   v_velho jsonb := case when tg_op = 'INSERT' then null else to_jsonb(old) end;
+  v jsonb := coalesce(case when tg_op = 'DELETE' then null else to_jsonb(new) end, to_jsonb(old));
 begin
-  insert into public.auditoria (tabela, registro, acao, antes, depois, quem)
+  insert into public.auditoria (tabela, registro, chave, acao, antes, depois, quem, desfazer)
   values (tg_table_name,
-          (coalesce(v_novo, v_velho) ->> 'id')::uuid,
+          case when v ? 'id' then (v ->> 'id')::uuid end,
+          case when tg_table_name = 'clientes' then (v ->> 'profissional') || '|' || (v ->> 'chave') end,
           case when tg_op = 'INSERT' then 'criou'
                when tg_op = 'DELETE' then 'apagou'
                when v_velho ->> 'apagado_em' is null and v_novo ->> 'apagado_em' is not null then 'apagou'
                else 'mudou' end,
           v_velho, v_novo,
-          coalesce(auth.jwt() ->> 'email', 'sistema'));
+          coalesce(auth.jwt() ->> 'email', 'sistema'),
+          coalesce(current_setting('app.desfazendo', true), '') = '1');
   return null;
 end;
 $$;
@@ -2891,9 +2903,11 @@ create table if not exists public.caixa (
   forma text check (forma is null or forma in ('pix', 'dinheiro', 'debito', 'credito', 'outro')),
   valor numeric(10,2) not null check (valor > 0 and valor <= 999999),
   horario_id uuid references public.horarios (id) on delete set null,
+  obs text check (obs is null or length(obs) <= 300),
   criado_em timestamptz not null default now(),
   apagado_em timestamptz
 );
+alter table public.caixa add column if not exists obs text check (obs is null or length(obs) <= 300);
 alter table public.caixa enable row level security;
 revoke all on public.caixa from anon, authenticated;
 -- um atendimento entra no caixa uma vez só
@@ -2912,10 +2926,22 @@ as $$
   select nullif(left(btrim(regexp_replace(coalesce(p, ''), '[[:cntrl:]]', ' ', 'g')), p_max), '')
 $$;
 
+-- A última linha do histórico de um item (o painel usa para o botão "Desfazer" do aviso)
+create or replace function public.ultima_aud(p_registro uuid)
+returns bigint
+language sql
+stable
+set search_path = ''
+as $$
+  select max(a.id) from public.auditoria a where a.registro = p_registro
+$$;
+
 -- Lança uma entrada ou saída. Com p_horario, a entrada vem de um atendimento já feito (uma vez só).
 -- Resposta: {r: 'ok'|'sem_acesso'|'dados'|'data'|'atendimento'|'duplicado', id}
+drop function if exists public.caixa_lancar(text, date, text, numeric, text, text, uuid, text);
 create or replace function public.caixa_lancar(p_tipo text, p_data date, p_descricao text, p_valor numeric,
-  p_categoria text default null, p_forma text default null, p_horario uuid default null, p_prof text default null)
+  p_categoria text default null, p_forma text default null, p_horario uuid default null, p_prof text default null,
+  p_obs text default null)
 returns json
 language plpgsql
 security definer
@@ -2952,18 +2978,19 @@ begin
   if p_data is null or p_data > v_hoje or p_data < v_hoje - 3650 then
     return json_build_object('r', 'data');
   end if;
-  insert into public.caixa (profissional, tipo, data, descricao, categoria, forma, valor, horario_id)
-  values (v_prof, p_tipo, p_data, v_desc, v_cat, p_forma, round(p_valor, 2), p_horario)
+  insert into public.caixa (profissional, tipo, data, descricao, categoria, forma, valor, horario_id, obs)
+  values (v_prof, p_tipo, p_data, v_desc, v_cat, p_forma, round(p_valor, 2), p_horario, public.texto_limpo(p_obs, 300))
   returning id into v_id;
-  return json_build_object('r', 'ok', 'id', v_id);
+  return json_build_object('r', 'ok', 'id', v_id, 'aud', public.ultima_aud(v_id));
 exception when unique_violation then
   return json_build_object('r', 'duplicado');
 end;
 $$;
 
 -- Muda um lançamento (o painel só chama depois da confirmação); o histórico guarda o antes e o depois
+drop function if exists public.caixa_editar(uuid, date, text, numeric, text, text);
 create or replace function public.caixa_editar(p_id uuid, p_data date, p_descricao text, p_valor numeric,
-  p_categoria text default null, p_forma text default null)
+  p_categoria text default null, p_forma text default null, p_obs text default null)
 returns json
 language plpgsql
 security definer
@@ -2985,14 +3012,15 @@ begin
   if p_data is null or p_data > v_hoje or p_data < v_hoje - 3650 then
     return json_build_object('r', 'data');
   end if;
-  if (c.data, c.descricao, c.valor, c.categoria, c.forma) is not distinct from
-     (p_data, v_desc, round(p_valor, 2), public.texto_limpo(p_categoria, 40), p_forma) then
+  if (c.data, c.descricao, c.valor, c.categoria, c.forma, c.obs) is not distinct from
+     (p_data, v_desc, round(p_valor, 2), public.texto_limpo(p_categoria, 40), p_forma, public.texto_limpo(p_obs, 300)) then
     return json_build_object('r', 'igual');
   end if;
   update public.caixa
-     set data = p_data, descricao = v_desc, valor = round(p_valor, 2), categoria = public.texto_limpo(p_categoria, 40), forma = p_forma
+     set data = p_data, descricao = v_desc, valor = round(p_valor, 2), categoria = public.texto_limpo(p_categoria, 40), forma = p_forma,
+         obs = public.texto_limpo(p_obs, 300)
    where id = p_id;
-  return json_build_object('r', 'ok');
+  return json_build_object('r', 'ok', 'aud', public.ultima_aud(p_id));
 end;
 $$;
 
@@ -3011,7 +3039,7 @@ begin
     return json_build_object('r', 'sem_acesso');
   end if;
   update public.caixa set apagado_em = now() where id = p_id;
-  return json_build_object('r', 'ok');
+  return json_build_object('r', 'ok', 'aud', public.ultima_aud(p_id));
 end;
 $$;
 
@@ -3053,8 +3081,10 @@ begin
     'primeiro', (select min(c.data) from public.caixa c where c.apagado_em is null and (p_prof is null or c.profissional = p_prof)),
     'lancamentos', (select coalesce(json_agg(json_build_object(
                        'id', c.id, 'tipo', c.tipo, 'data', c.data, 'descricao', c.descricao, 'categoria', c.categoria,
-                       'forma', c.forma, 'valor', c.valor, 'horario_id', c.horario_id, 'profissional', c.profissional,
-                       'mudado', exists (select 1 from public.auditoria a where a.registro = c.id and a.acao = 'mudou'))
+                       'forma', c.forma, 'valor', c.valor, 'horario_id', c.horario_id, 'profissional', c.profissional, 'obs', c.obs,
+                       'mudado', exists (select 1 from public.auditoria a where a.registro = c.id and a.acao = 'mudou'
+                                            and not a.desfazer and a.desfeito_em is null
+                                            and (a.antes ->> 'horario_id') is not distinct from (a.depois ->> 'horario_id')))
                      order by c.data desc, c.criado_em desc), '[]'::json)
                       from public.caixa c
                      where c.apagado_em is null and c.data >= v_ini and c.data < v_fim and (p_prof is null or c.profissional = p_prof)),
@@ -3089,7 +3119,8 @@ begin
   if v_prof is null or not public.posso(v_prof) then
     return null;
   end if;
-  return (select coalesce(json_agg(json_build_object('acao', a.acao, 'em', a.em, 'quem', a.quem, 'antes', a.antes, 'depois', a.depois) order by a.em, a.id), '[]'::json)
+  return (select coalesce(json_agg(json_build_object('id', a.id, 'acao', a.acao, 'em', a.em, 'quem', a.quem, 'antes', a.antes, 'depois', a.depois,
+                                                     'desfazer', a.desfazer, 'desfeito_em', a.desfeito_em) order by a.em, a.id), '[]'::json)
             from public.auditoria a where a.registro = p_id);
 end;
 $$;
@@ -3123,8 +3154,11 @@ create table if not exists public.estoque_mov (
   motivo text not null check (length(btrim(motivo)) between 1 and 120),
   -- "impressão digital" do lançamento: se alguém mudar o movimento depois de salvo, deixa de bater
   conferencia text not null,
-  criado_em timestamptz not null default now()
+  criado_em timestamptz not null default now(),
+  desfaz uuid references public.estoque_mov (id)  -- este movimento desfaz aquele (o contrário dele)
 );
+alter table public.estoque_mov add column if not exists desfaz uuid references public.estoque_mov (id);
+create unique index if not exists estoque_mov_desfaz on public.estoque_mov (desfaz) where desfaz is not null;
 alter table public.produtos enable row level security;
 alter table public.lotes enable row level security;
 alter table public.estoque_mov enable row level security;
@@ -3137,7 +3171,7 @@ create trigger produtos_audita after insert or update or delete on public.produt
 drop trigger if exists lotes_audita on public.lotes;
 create trigger lotes_audita after update or delete on public.lotes for each row execute function public.audita();
 drop trigger if exists estoque_mov_audita on public.estoque_mov;
-create trigger estoque_mov_audita after update or delete on public.estoque_mov for each row execute function public.audita();
+create trigger estoque_mov_audita after insert or update or delete on public.estoque_mov for each row execute function public.audita();
 
 create or replace function public.conferencia_mov(p_produto uuid, p_lote uuid, p_tipo text, p_quantidade numeric, p_data date, p_motivo text, p_criado timestamptz)
 returns text
@@ -3201,7 +3235,7 @@ begin
       return json_build_object('r', 'repetido');
     end if;
     update public.produtos set nome = v_nome, unidade = v_un, minimo = round(p_minimo, 2) where id = p_id;
-    return json_build_object('r', 'ok', 'id', p_id);
+    return json_build_object('r', 'ok', 'id', p_id, 'aud', public.ultima_aud(p_id));
   end if;
   if v_prof is null or not public.posso(v_prof) then
     return json_build_object('r', 'sem_acesso');
@@ -3210,7 +3244,7 @@ begin
     return json_build_object('r', 'repetido');
   end if;
   insert into public.produtos (profissional, nome, unidade, minimo) values (v_prof, v_nome, v_un, round(p_minimo, 2)) returning id into v_id;
-  return json_build_object('r', 'ok', 'id', v_id);
+  return json_build_object('r', 'ok', 'id', v_id, 'aud', public.ultima_aud(v_id));
 end;
 $$;
 
@@ -3261,7 +3295,7 @@ begin
   values (p_produto, l.id, 'entrada', round(p_quantidade, 2), p_data, v_mot,
           public.conferencia_mov(p_produto, l.id, 'entrada', round(p_quantidade, 2), p_data, v_mot, v_agora), v_agora)
   returning id into v_id;
-  return json_build_object('r', 'ok', 'id', v_id, 'lote', l.id);
+  return json_build_object('r', 'ok', 'id', v_id, 'lote', l.id, 'aud', public.ultima_aud(v_id));
 end;
 $$;
 
@@ -3303,7 +3337,7 @@ begin
   values (p_produto, l.id, 'saida', round(p_quantidade, 2), p_data, v_mot,
           public.conferencia_mov(p_produto, l.id, 'saida', round(p_quantidade, 2), p_data, v_mot, v_agora), v_agora)
   returning id into v_id;
-  return json_build_object('r', 'ok', 'id', v_id);
+  return json_build_object('r', 'ok', 'id', v_id, 'aud', public.ultima_aud(v_id));
 end;
 $$;
 
@@ -3334,7 +3368,7 @@ begin
     return json_build_object('r', 'igual');
   end if;
   update public.lotes set codigo = v_cod, validade = p_validade where id = p_lote;
-  return json_build_object('r', 'ok');
+  return json_build_object('r', 'ok', 'aud', public.ultima_aud(p_lote));
 end;
 $$;
 
@@ -3356,7 +3390,7 @@ begin
     return json_build_object('r', 'tem_estoque');
   end if;
   update public.produtos set ativo = false where id = p_id;
-  return json_build_object('r', 'ok');
+  return json_build_object('r', 'ok', 'aud', public.ultima_aud(p_id));
 end;
 $$;
 
@@ -3386,9 +3420,15 @@ begin
         'total', (select coalesce(sum(l.quantidade), 0) from public.lotes l where l.produto_id = p.id),
         'lotes', (select coalesce(json_agg(json_build_object('id', l.id, 'codigo', l.codigo, 'validade', l.validade, 'quantidade', l.quantidade)
                                   order by l.validade, l.codigo), '[]'::json)
-                    from public.lotes l where l.produto_id = p.id and (l.quantidade > 0 or l.criado_em > now() - interval '90 days')),
+                    from public.lotes l where l.produto_id = p.id
+                     and (l.quantidade > 0
+                          or (l.criado_em > now() - interval '90 days'
+                              and exists (select 1 from public.estoque_mov m where m.lote_id = l.id and m.desfaz is null
+                                             and not exists (select 1 from public.estoque_mov u where u.desfaz = m.id))))),
         'movimentos', (select coalesce(json_agg(m order by m.criado_em desc), '[]'::json)
-                         from (select m.id, m.tipo, m.quantidade, m.data, m.motivo, m.criado_em, l.codigo as lote
+                         from (select m.id, m.tipo, m.quantidade, m.data, m.motivo, m.criado_em, l.codigo as lote,
+                                      m.desfaz is not null as desfazer,
+                                      exists (select 1 from public.estoque_mov u where u.desfaz = m.id) as desfeito
                                  from public.estoque_mov m join public.lotes l on l.id = m.lote_id
                                 where m.produto_id = p.id order by m.criado_em desc limit 30) m))
       order by lower(p.nome)), '[]'::json)
@@ -3422,6 +3462,8 @@ begin
     lot as (select l.*, p.nome, p.unidade from public.lotes l join prod p on p.id = l.produto_id),
     soma as (select m.lote_id, sum(case when m.tipo = 'entrada' then m.quantidade else -m.quantidade end) as calc
                from public.estoque_mov m join lot on lot.id = m.lote_id group by m.lote_id),
+    vale as (select m.* from public.estoque_mov m
+              where m.desfaz is null and not exists (select 1 from public.estoque_mov u where u.desfaz = m.id)),
     av as (
       -- estoque negativo
       select 'grave' as nivel, 'negativo' as tipo, lot.nome || ' · lote ' || lot.codigo as item,
@@ -3467,7 +3509,7 @@ begin
       select 'atencao', 'duplicado', lot.nome || ' · lote ' || lot.codigo, 'Parece um lançamento repetido.',
              (case when a.tipo = 'entrada' then 'Entrada' else 'Saída' end) || ' de ' || public.qtd_txt(a.quantidade) || ' em ' || to_char(a.data, 'DD/MM') || ' (' || a.motivo || ') foi lançada duas vezes.',
              'Se foi engano, lance o contrário (uma ' || case when a.tipo = 'entrada' then 'saída' else 'entrada' end || ' de correção).', a.data
-        from public.estoque_mov a join public.estoque_mov b
+        from vale a join vale b
           on b.lote_id = a.lote_id and b.tipo = a.tipo and b.quantidade = a.quantidade and b.data = a.data and b.motivo = a.motivo
          and b.id <> a.id and b.criado_em > a.criado_em and b.criado_em < a.criado_em + interval '30 minutes'
         join lot on lot.id = a.lote_id
@@ -3490,7 +3532,7 @@ begin
       select 'atencao', 'usou_vencido', lot.nome || ' · lote ' || lot.codigo, 'Saída de um lote vencido.',
              'Saída em ' || to_char(m.data, 'DD/MM') || ' (' || m.motivo || '), depois da validade (' || to_char(lot.validade, 'DD/MM/YYYY') || ').',
              'Se foi descarte, tudo certo. Se foi usado em atendimento, confira com cuidado.', m.data
-        from public.estoque_mov m join lot on lot.id = m.lote_id
+        from vale m join lot on lot.id = m.lote_id
        where m.tipo = 'saida' and m.data > lot.validade and m.motivo !~* '(descart|venc|perda|lixo)'
       union all
       -- lote com código ou validade mudados depois de salvos
@@ -3502,7 +3544,7 @@ begin
                   then ': código ' || (a.antes ->> 'codigo') || ' → ' || (a.depois ->> 'codigo') else '' end || '.',
              'Confira na embalagem se a correção está certa.', (a.em at time zone 'America/Sao_Paulo')::date
         from public.auditoria a join lot on lot.id = a.registro
-       where a.tabela = 'lotes' and a.acao = 'mudou' and a.em > now() - interval '30 days'
+       where a.tabela = 'lotes' and a.acao = 'mudou' and a.em > now() - interval '30 days' and not a.desfazer and a.desfeito_em is null
          and ((a.antes ->> 'validade') is distinct from (a.depois ->> 'validade') or (a.antes ->> 'codigo') is distinct from (a.depois ->> 'codigo'))
       union all
       -- caixa: lançamento repetido (mesmo tipo, valor, data e descrição, com menos de 10 min de diferença)
@@ -3518,7 +3560,7 @@ begin
       select 'info', 'caixa_mudado', 'Caixa', 'Um lançamento do caixa foi mudado depois de salvo.',
              '"' || c.descricao || '" mudou em ' || to_char(max(a.em) at time zone 'America/Sao_Paulo', 'DD/MM "às" HH24:MI') || '.',
              'Toque no lançamento, no Caixa, para ver o antes e o depois.', c.data
-        from public.caixa c join public.auditoria a on a.registro = c.id and a.acao = 'mudou'
+        from public.caixa c join public.auditoria a on a.registro = c.id and a.acao = 'mudou' and not a.desfazer and a.desfeito_em is null
        where c.apagado_em is null and a.em > now() - interval '30 days' and (p_prof is null or c.profissional = p_prof)
          and (a.antes ->> 'horario_id') is not distinct from (a.depois ->> 'horario_id')
        group by c.id, c.descricao, c.data
@@ -3532,8 +3574,8 @@ end;
 $$;
 
 -- Ficha (perfil) da cliente: campos simples, vazios até a profissional preencher
-alter table public.clientes add column if not exists faixa_idade text
-  check (faixa_idade is null or faixa_idade in ('18-24', '25-34', '35-44', '45-59', '60+'));
+alter table public.clientes add column if not exists nascimento date
+  check (nascimento is null or nascimento >= date '1900-01-01');
 alter table public.clientes add column if not exists procura text[]
   check (procura is null or cardinality(procura) <= 12);
 alter table public.clientes add column if not exists conheceu text
@@ -3541,8 +3583,9 @@ alter table public.clientes add column if not exists conheceu text
 alter table public.clientes add column if not exists preferencias text
   check (preferencias is null or length(preferencias) <= 300);
 
--- Salva a ficha da cliente (perfil + observações). Resposta: {r: 'ok'|'sem_acesso'|'dados'}
-create or replace function public.salvar_ficha(p_chave text, p_faixa text, p_procura text[], p_conheceu text,
+-- Salva a ficha da cliente (perfil + observações). Resposta: {r: 'ok'|'sem_acesso'|'dados'|'nascimento', aud}
+drop function if exists public.salvar_ficha(text, text, text[], text, text, text, text);
+create or replace function public.salvar_ficha(p_chave text, p_nascimento date, p_procura text[], p_conheceu text,
   p_preferencias text, p_obs text, p_prof text default null)
 returns json
 language plpgsql
@@ -3557,23 +3600,259 @@ begin
   if v_prof is null or not public.posso(v_prof) then
     return json_build_object('r', 'sem_acesso');
   end if;
-  if length(v_chave) < 2 or (p_faixa is not null and p_faixa not in ('18-24', '25-34', '35-44', '45-59', '60+')) then
+  if length(v_chave) < 2 then
     return json_build_object('r', 'dados');
+  end if;
+  if p_nascimento is not null and (p_nascimento > public.agora_sp()::date or p_nascimento < (public.agora_sp() - interval '120 years')::date) then
+    return json_build_object('r', 'nascimento');
   end if;
   select array_agg(distinct x) into v_procura
     from (select public.texto_limpo(e, 40) as x from unnest(coalesce(p_procura, '{}'::text[])) e) t where x is not null;
   if cardinality(v_procura) > 12 then
     return json_build_object('r', 'dados');
   end if;
-  insert into public.clientes (profissional, chave, obs, faixa_idade, procura, conheceu, preferencias, atualizado_em)
-  values (v_prof, v_chave, public.texto_limpo(p_obs, 500), p_faixa, v_procura, public.texto_limpo(p_conheceu, 40),
+  insert into public.clientes (profissional, chave, obs, nascimento, procura, conheceu, preferencias, atualizado_em)
+  values (v_prof, v_chave, public.texto_limpo(p_obs, 500), p_nascimento, v_procura, public.texto_limpo(p_conheceu, 40),
           public.texto_limpo(p_preferencias, 300), now())
   on conflict (profissional, chave) do update
-     set obs = excluded.obs, faixa_idade = excluded.faixa_idade, procura = excluded.procura,
+     set obs = excluded.obs, nascimento = excluded.nascimento, procura = excluded.procura,
          conheceu = excluded.conheceu, preferencias = excluded.preferencias, atualizado_em = now();
+  return json_build_object('r', 'ok', 'aud', (select max(a.id) from public.auditoria a where a.chave = v_prof || '|' || v_chave));
+end;
+$$;
+
+-- Histórico das fichas das clientes (para poder desfazer uma mudança).
+-- Só guarda quando algo da ficha muda de verdade; nada do que já existe é alterado.
+drop trigger if exists clientes_audita_nova on public.clientes;
+create trigger clientes_audita_nova after insert on public.clientes
+  for each row when (new.obs is not null or new.nascimento is not null or new.procura is not null
+                     or new.conheceu is not null or new.preferencias is not null)
+  execute function public.audita();
+drop trigger if exists clientes_audita on public.clientes;
+create trigger clientes_audita after update on public.clientes
+  for each row when ((old.obs, old.nascimento, old.procura, old.conheceu, old.preferencias)
+                     is distinct from (new.obs, new.nascimento, new.procura, new.conheceu, new.preferencias))
+  execute function public.audita();
+
+-- De quem é o item de uma linha do histórico (para conferir quem pode ver e desfazer)
+create or replace function public.dona_da_alteracao(a public.auditoria)
+returns text
+language sql
+stable
+set search_path = ''
+as $$
+  select case a.tabela
+    when 'caixa' then (select x.profissional from public.caixa x where x.id = a.registro)
+    when 'produtos' then (select x.profissional from public.produtos x where x.id = a.registro)
+    when 'lotes' then (select p.profissional from public.lotes x join public.produtos p on p.id = x.produto_id where x.id = a.registro)
+    when 'estoque_mov' then (select p.profissional from public.estoque_mov x join public.produtos p on p.id = x.produto_id where x.id = a.registro)
+    when 'clientes' then coalesce(a.depois, a.antes) ->> 'profissional'
+  end
+$$;
+
+-- Por que uma alteração não pode ser desfeita (null = pode)
+-- alteração feita por alguém (e não o efeito automático de outra: a quantidade do lote muda a cada
+-- entrada/saída, que já tem o próprio registro; o atendimento solto quando o horário é apagado)
+create or replace function public.alteracao_de_verdade(a public.auditoria)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select not (a.acao = 'mudou' and (
+           (a.tabela = 'lotes' and (a.antes - 'quantidade') = (a.depois - 'quantidade'))
+        or (a.tabela = 'caixa' and (a.antes - 'horario_id') = (a.depois - 'horario_id'))))
+$$;
+revoke all on function public.alteracao_de_verdade(public.auditoria) from public, anon, authenticated;
+
+create or replace function public.porque_nao_desfaz(a public.auditoria)
+returns text
+language sql
+stable
+set search_path = ''
+as $$
+  select case
+    when a.desfazer or a.desfeito_em is not null then 'desfeito'
+    when a.tabela not in ('caixa', 'produtos', 'lotes', 'estoque_mov', 'clientes') then 'nao_da'
+    when a.acao = 'apagou' and a.tabela <> 'caixa' then 'nao_da'
+    when a.tabela = 'estoque_mov' and (a.acao <> 'criou' or (a.depois ->> 'desfaz') is not null) then 'nao_da'
+    when a.tabela = 'lotes' and a.acao <> 'mudou' then 'nao_da'
+    -- movimento do estoque mudado por fora do painel: a supervisão avisa; não dá para desfazer pelo painel
+    when a.tabela = 'estoque_mov' and exists (select 1 from public.auditoria b where b.id > a.id and b.registro = a.registro and not b.desfazer) then 'mexido'
+    -- só a alteração mais recente daquele item: as outras dependem dela
+    when exists (select 1 from public.auditoria b
+                  where b.id > a.id and not b.desfazer and b.desfeito_em is null and public.alteracao_de_verdade(b)
+                    and ((a.registro is not null and b.registro = a.registro) or (a.chave is not null and b.chave = a.chave))) then 'depois'
+    when a.tabela = 'estoque_mov' and a.depois ->> 'tipo' = 'entrada'
+         and (select l.quantidade from public.lotes l where l.id = (a.depois ->> 'lote_id')::uuid) < (a.depois ->> 'quantidade')::numeric then 'usado'
+    when a.tabela = 'produtos' and a.acao = 'criou'
+         and exists (select 1 from public.lotes l where l.produto_id = a.registro and l.quantidade > 0) then 'tem_estoque'
+  end
+$$;
+
+-- Desfaz uma alteração do caixa, do estoque ou da ficha da cliente.
+-- Nada some: o próprio desfazer vira uma linha nova no histórico. No estoque, desfazer um
+-- movimento lança o contrário dele (o original continua lá, marcado como desfeito).
+-- Resposta: {r: 'ok'|'sem_acesso'|'desfeito'|'depois'|'usado'|'tem_estoque'|'repetido'|'duplicado'|'nao_da', tem}
+create or replace function public.desfazer(p_id bigint)
+returns json
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  a public.auditoria;
+  v_prof text;
+  v_porque text;
+  v jsonb;
+  l public.lotes;
+  m public.estoque_mov;
+  v_tipo text;
+  v_mot text;
+  v_agora timestamptz := now();
+begin
+  select * into a from public.auditoria where id = p_id for update;
+  if not found then
+    return json_build_object('r', 'sem_acesso');
+  end if;
+  v_prof := public.dona_da_alteracao(a);
+  if v_prof is null or not public.posso(v_prof) then
+    return json_build_object('r', 'sem_acesso');
+  end if;
+  v_porque := public.porque_nao_desfaz(a);
+  if v_porque = 'usado' then
+    return json_build_object('r', 'usado', 'tem', (select l2.quantidade from public.lotes l2 where l2.id = (a.depois ->> 'lote_id')::uuid));
+  elsif v_porque is not null then
+    return json_build_object('r', v_porque);
+  end if;
+  v := a.antes;
+  perform set_config('app.desfazendo', '1', true);
+  begin
+    if a.tabela = 'caixa' then
+      if a.acao = 'criou' then
+        update public.caixa set apagado_em = v_agora where id = a.registro;
+      elsif a.acao = 'apagou' then
+        update public.caixa set apagado_em = null where id = a.registro;
+      else
+        update public.caixa
+           set data = (v ->> 'data')::date, descricao = v ->> 'descricao', categoria = v ->> 'categoria',
+               forma = v ->> 'forma', valor = (v ->> 'valor')::numeric, obs = v ->> 'obs'
+         where id = a.registro;
+      end if;
+    elsif a.tabela = 'produtos' then
+      if a.acao = 'criou' then
+        update public.produtos set ativo = false where id = a.registro;
+      else
+        if coalesce((v ->> 'ativo')::boolean, true)
+           and exists (select 1 from public.produtos x where x.profissional = v_prof and x.ativo and x.id <> a.registro
+                          and lower(x.nome) = lower(v ->> 'nome')) then
+          perform set_config('app.desfazendo', '', true);
+          return json_build_object('r', 'repetido');
+        end if;
+        update public.produtos
+           set nome = v ->> 'nome', unidade = v ->> 'unidade', minimo = (v ->> 'minimo')::numeric, ativo = coalesce((v ->> 'ativo')::boolean, true)
+         where id = a.registro;
+      end if;
+    elsif a.tabela = 'lotes' then
+      if exists (select 1 from public.lotes x where x.produto_id = (v ->> 'produto_id')::uuid and x.id <> a.registro
+                    and lower(x.codigo) = lower(v ->> 'codigo')) then
+        perform set_config('app.desfazendo', '', true);
+        return json_build_object('r', 'repetido');
+      end if;
+      update public.lotes set codigo = v ->> 'codigo', validade = (v ->> 'validade')::date where id = a.registro;
+    elsif a.tabela = 'estoque_mov' then
+      select * into m from public.estoque_mov where id = a.registro;
+      select * into l from public.lotes where id = m.lote_id for update;
+      if m.tipo = 'entrada' then
+        if l.quantidade < m.quantidade then
+          perform set_config('app.desfazendo', '', true);
+          return json_build_object('r', 'usado', 'tem', l.quantidade);
+        end if;
+        update public.lotes set quantidade = quantidade - m.quantidade where id = l.id;
+        v_tipo := 'saida';
+      else
+        update public.lotes set quantidade = quantidade + m.quantidade where id = l.id;
+        v_tipo := 'entrada';
+      end if;
+      v_mot := left('Desfeito: ' || m.motivo, 120);
+      insert into public.estoque_mov (produto_id, lote_id, tipo, quantidade, data, motivo, conferencia, criado_em, desfaz)
+      values (m.produto_id, m.lote_id, v_tipo, m.quantidade, m.data, v_mot,
+              public.conferencia_mov(m.produto_id, m.lote_id, v_tipo, m.quantidade, m.data, v_mot, v_agora), v_agora, m.id);
+    elsif a.tabela = 'clientes' then
+      update public.clientes
+         set obs = v ->> 'obs',
+             nascimento = (v ->> 'nascimento')::date,
+             procura = case when jsonb_typeof(v -> 'procura') = 'array' then array(select jsonb_array_elements_text(v -> 'procura')) end,
+             conheceu = v ->> 'conheceu',
+             preferencias = v ->> 'preferencias',
+             atualizado_em = v_agora
+       where profissional = coalesce(a.depois, a.antes) ->> 'profissional' and chave = coalesce(a.depois, a.antes) ->> 'chave';
+    end if;
+  exception when unique_violation then
+    perform set_config('app.desfazendo', '', true);
+    return json_build_object('r', case when a.tabela = 'caixa' then 'duplicado' else 'desfeito' end);
+  end;
+  perform set_config('app.desfazendo', '', true);
+  update public.auditoria set desfeito_em = v_agora where id = p_id;
   return json_build_object('r', 'ok');
 end;
 $$;
+
+-- Alterações dos últimos 30 dias no caixa, no estoque e nas fichas, da mais nova para a mais antiga,
+-- com o que precisa para escrever cada uma em linguagem simples e dizer se dá para desfazer
+create or replace function public.alteracoes(p_prof text default null)
+returns json
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_eu text := public.minha_profissional();
+  v_socia boolean := public.sou_admin();
+begin
+  if not v_socia and v_eu is null then
+    return null;
+  end if;
+  if not v_socia then
+    p_prof := v_eu;
+  end if;
+  return (
+    with b as (
+      select a, a.id, a.em, public.dona_da_alteracao(a) as prof
+        from public.auditoria a
+       where a.em > now() - interval '30 days' and not a.desfazer and public.alteracao_de_verdade(a)
+    ), d as (
+      select * from b where b.prof is not null and (p_prof is null or b.prof = p_prof) and public.posso(b.prof)
+       order by b.em desc, b.id desc limit 150
+    )
+    select coalesce(json_agg(json_build_object(
+             'id', (d.a).id, 'tabela', (d.a).tabela, 'acao', (d.a).acao, 'em', (d.a).em, 'quem', (d.a).quem,
+             'antes', (d.a).antes, 'depois', (d.a).depois, 'desfeito_em', (d.a).desfeito_em, 'profissional', d.prof,
+             'produto', (select p.nome from public.produtos p
+                          where p.id = coalesce((coalesce((d.a).depois, (d.a).antes) ->> 'produto_id')::uuid,
+                                                case when (d.a).tabela = 'produtos' then (d.a).registro end)),
+             'unidade', (select p.unidade from public.produtos p
+                          where p.id = coalesce((coalesce((d.a).depois, (d.a).antes) ->> 'produto_id')::uuid,
+                                                case when (d.a).tabela = 'produtos' then (d.a).registro end)),
+             'lote', case when (d.a).tabela = 'estoque_mov'
+                          then (select l.codigo from public.lotes l where l.id = ((d.a).depois ->> 'lote_id')::uuid) end,
+             'cliente', case when (d.a).tabela = 'clientes' then coalesce(
+                          (select h.nome from public.horarios h
+                            where h.profissional = d.prof and h.nome is not null
+                              and coalesce(h.telefone, 'nome:' || lower(btrim(h.nome))) = coalesce((d.a).depois, (d.a).antes) ->> 'chave'
+                            order by h.data desc limit 1),
+                          (select ct.nome from public.contatos ct
+                            where ct.profissional = d.prof and ct.telefone = coalesce((d.a).depois, (d.a).antes) ->> 'chave' limit 1)) end,
+             'porque', public.porque_nao_desfaz(d.a))
+           order by d.em desc, d.id desc), '[]'::json)
+      from d
+  );
+end;
+$$;
+
+revoke all on function public.dona_da_alteracao(public.auditoria) from public, anon, authenticated;
+revoke all on function public.porque_nao_desfaz(public.auditoria) from public, anon, authenticated;
 
 -- Sugestões de vídeo para o Início do painel (bastidores, cuidados e explicações; nada de anúncio, preço ou chamada para agendar)
 create table if not exists public.videos_ideias (
@@ -3726,13 +4005,137 @@ insert into public.videos_ideias (id, ordem, conteudo) values
 }$j$::jsonb)
 on conflict (id) do update set ordem = excluded.ordem, conteudo = excluded.conteudo;
 
+-- Tarefas da profissional (lista pessoal, com prioridade): cada uma vê e mexe só nas dela, sócia também
+create table if not exists public.tarefas (
+  id uuid primary key default gen_random_uuid(),
+  profissional text not null references public.profissionais (id),
+  texto text not null check (length(btrim(texto)) between 1 and 200),
+  prioridade smallint not null default 2 check (prioridade between 1 and 3),  -- 1 urgente, 2 importante, 3 pode esperar
+  para date,
+  feita_em timestamptz,
+  apagada_em timestamptz,
+  criada_em timestamptz not null default now()
+);
+create index if not exists tarefas_prof on public.tarefas (profissional, criada_em) where apagada_em is null;
+alter table public.tarefas enable row level security;
+revoke all on public.tarefas from anon, authenticated;
+
+create or replace function public.tarefas_lista()
+returns json
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_eu text := public.minha_profissional();
+begin
+  if v_eu is null then
+    return null;
+  end if;
+  return json_build_object(
+    'hoje', (public.agora_sp())::date,
+    'pendentes', coalesce((select json_agg(json_build_object('id', t.id, 'texto', t.texto, 'prioridade', t.prioridade, 'para', t.para, 'criada_em', t.criada_em)
+                                   order by t.prioridade, t.para nulls last, t.criada_em)
+                             from public.tarefas t
+                            where t.profissional = v_eu and t.apagada_em is null and t.feita_em is null), '[]'::json),
+    'feitas', coalesce((select json_agg(json_build_object('id', f.id, 'texto', f.texto, 'prioridade', f.prioridade, 'para', f.para, 'feita_em', f.feita_em) order by f.feita_em desc)
+                          from (select * from public.tarefas t
+                                 where t.profissional = v_eu and t.apagada_em is null and t.feita_em > now() - interval '30 days'
+                                 order by t.feita_em desc limit 30) f), '[]'::json));
+end;
+$$;
+
+create or replace function public.tarefa_salvar(p_id uuid, p_texto text, p_prioridade integer, p_para date)
+returns json
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_eu text := public.minha_profissional();
+  v_txt text := public.texto_limpo(p_texto, 200);
+  v_hoje date := (public.agora_sp())::date;
+  v_id uuid;
+begin
+  if v_eu is null then
+    return json_build_object('r', 'sem_acesso');
+  end if;
+  if v_txt is null or p_prioridade is null or p_prioridade not between 1 and 3
+     or (p_para is not null and (p_para < v_hoje - 366 or p_para > v_hoje + 731)) then
+    return json_build_object('r', 'dados');
+  end if;
+  if p_id is not null then
+    update public.tarefas set texto = v_txt, prioridade = p_prioridade, para = p_para
+     where id = p_id and profissional = v_eu and apagada_em is null
+    returning id into v_id;
+    if v_id is null then
+      return json_build_object('r', 'sem_acesso');
+    end if;
+    return json_build_object('r', 'ok', 'id', v_id);
+  end if;
+  -- limite para nada sair do controle (um programa criando tarefas sem parar)
+  if (select count(*) from public.tarefas where profissional = v_eu and criada_em > now() - interval '1 day') >= 100
+     or (select count(*) from public.tarefas where profissional = v_eu and apagada_em is null and feita_em is null) >= 300 then
+    return json_build_object('r', 'limite');
+  end if;
+  insert into public.tarefas (profissional, texto, prioridade, para) values (v_eu, v_txt, p_prioridade, p_para) returning id into v_id;
+  return json_build_object('r', 'ok', 'id', v_id);
+end;
+$$;
+
+create or replace function public.tarefa_feita(p_id uuid, p_feita boolean)
+returns json
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_eu text := public.minha_profissional();
+  v_id uuid;
+begin
+  if v_eu is null or p_feita is null then
+    return json_build_object('r', 'sem_acesso');
+  end if;
+  update public.tarefas set feita_em = case when p_feita then coalesce(feita_em, now()) end
+   where id = p_id and profissional = v_eu and apagada_em is null
+  returning id into v_id;
+  return json_build_object('r', case when v_id is null then 'sem_acesso' else 'ok' end);
+end;
+$$;
+
+-- apagar só esconde (p_volta = true traz de volta, para o "Desfazer")
+create or replace function public.tarefa_apagar(p_id uuid, p_volta boolean default false)
+returns json
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_eu text := public.minha_profissional();
+  v_id uuid;
+begin
+  if v_eu is null then
+    return json_build_object('r', 'sem_acesso');
+  end if;
+  update public.tarefas set apagada_em = case when coalesce(p_volta, false) then null else now() end
+   where id = p_id and profissional = v_eu and (apagada_em is null) = not coalesce(p_volta, false)
+  returning id into v_id;
+  return json_build_object('r', case when v_id is null then 'sem_acesso' else 'ok' end);
+end;
+$$;
+
 revoke all on function public.audita() from public, anon, authenticated;
 revoke all on function public.texto_limpo(text, integer) from public, anon, authenticated;
 revoke all on function public.qtd_txt(numeric) from public, anon, authenticated;
 revoke all on function public.qtd_un(numeric, text) from public, anon, authenticated;
 revoke all on function public.conferencia_mov(uuid, uuid, text, numeric, date, text, timestamptz) from public, anon, authenticated;
-revoke all on function public.caixa_lancar(text, date, text, numeric, text, text, uuid, text) from public, anon, authenticated;
-revoke all on function public.caixa_editar(uuid, date, text, numeric, text, text) from public, anon, authenticated;
+revoke all on function public.ultima_aud(uuid) from public, anon, authenticated;
+revoke all on function public.caixa_lancar(text, date, text, numeric, text, text, uuid, text, text) from public, anon, authenticated;
+revoke all on function public.caixa_editar(uuid, date, text, numeric, text, text, text) from public, anon, authenticated;
 revoke all on function public.caixa_apagar(uuid) from public, anon, authenticated;
 revoke all on function public.caixa_resumo(date, text) from public, anon, authenticated;
 revoke all on function public.historico_de(uuid) from public, anon, authenticated;
@@ -3743,10 +4146,16 @@ revoke all on function public.lote_editar(uuid, text, date) from public, anon, a
 revoke all on function public.produto_arquivar(uuid) from public, anon, authenticated;
 revoke all on function public.estoque_lista(text) from public, anon, authenticated;
 revoke all on function public.supervisao(text) from public, anon, authenticated;
-revoke all on function public.salvar_ficha(text, text, text[], text, text, text, text) from public, anon, authenticated;
+revoke all on function public.salvar_ficha(text, date, text[], text, text, text, text) from public, anon, authenticated;
+revoke all on function public.desfazer(bigint) from public, anon, authenticated;
+revoke all on function public.alteracoes(text) from public, anon, authenticated;
 revoke all on function public.videos_ideias() from public, anon, authenticated;
-grant execute on function public.caixa_lancar(text, date, text, numeric, text, text, uuid, text) to authenticated;
-grant execute on function public.caixa_editar(uuid, date, text, numeric, text, text) to authenticated;
+revoke all on function public.tarefas_lista() from public, anon, authenticated;
+revoke all on function public.tarefa_salvar(uuid, text, integer, date) from public, anon, authenticated;
+revoke all on function public.tarefa_feita(uuid, boolean) from public, anon, authenticated;
+revoke all on function public.tarefa_apagar(uuid, boolean) from public, anon, authenticated;
+grant execute on function public.caixa_lancar(text, date, text, numeric, text, text, uuid, text, text) to authenticated;
+grant execute on function public.caixa_editar(uuid, date, text, numeric, text, text, text) to authenticated;
 grant execute on function public.caixa_apagar(uuid) to authenticated;
 grant execute on function public.caixa_resumo(date, text) to authenticated;
 grant execute on function public.historico_de(uuid) to authenticated;
@@ -3757,5 +4166,11 @@ grant execute on function public.lote_editar(uuid, text, date) to authenticated;
 grant execute on function public.produto_arquivar(uuid) to authenticated;
 grant execute on function public.estoque_lista(text) to authenticated;
 grant execute on function public.supervisao(text) to authenticated;
-grant execute on function public.salvar_ficha(text, text, text[], text, text, text, text) to authenticated;
+grant execute on function public.salvar_ficha(text, date, text[], text, text, text, text) to authenticated;
+grant execute on function public.desfazer(bigint) to authenticated;
+grant execute on function public.alteracoes(text) to authenticated;
 grant execute on function public.videos_ideias() to authenticated;
+grant execute on function public.tarefas_lista() to authenticated;
+grant execute on function public.tarefa_salvar(uuid, text, integer, date) to authenticated;
+grant execute on function public.tarefa_feita(uuid, boolean) to authenticated;
+grant execute on function public.tarefa_apagar(uuid, boolean) to authenticated;

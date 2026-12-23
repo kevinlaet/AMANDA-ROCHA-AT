@@ -8,7 +8,7 @@
   var extras=[],escolhidas={'13:00':1,'14:00':1,'15:00':1,'16:00':1,'17:00':1};
   var rows=[],sess=null,aberto=null,pergunta=null,ocupado=false,relogio=null,ultimo=null;
   var motivoEstranho='',servs=null,bancoVelho=false,destino=null,guard=null,semGuardiao=false,abaAtual='inicio';
-  var hist={itens:[],fim:false,busca:'',ok:false,seq:0};
+  var hist={itens:[],fim:false,busca:'',ok:false,seq:0,modo:'agenda'},alt={lista:null,erro:'',seq:0,mais:40},altSel=null,desfRapido=null;
   var retornos=null,retAdiar=null,retOcup=false;
   // faturamento detalhado: filtro escolhido e os atendimentos já trazidos do banco (de carregadoDe até hoje)
   var fat={modo:'mes',ancora:null,de:null,ate:null,serv:'',prof:'',linhas:null,carregadoDe:null,desde:null,seq:0,mais:40,volta:'inicio',erro:'',carregando:false,diaAuto:false,fp:null};
@@ -82,6 +82,10 @@
     t.hidden=false;
     tTimer=setTimeout(function(){t.hidden=true},link?15000:erro?9000:5000);
   }
+  // aviso com o botão "Desfazer" logo depois de salvar (desfaz na hora o que ela acabou de fazer)
+  function toastDesf(txt,aud){toast(txt);if(!aud)return;desfRapido=aud;var t=$('toast');
+    t.querySelector('.acoes').insertAdjacentHTML('afterbegin','<button class="btn desf-r" type="button" data-desf-rapido>'+IC_DESF+'Desfazer</button>');
+    clearTimeout(tTimer);tTimer=setTimeout(function(){t.hidden=true},9000)}
 
   // ---------- sessão ----------
   try{sess=JSON.parse(localStorage.getItem('amanda-sess')||'null')}catch(e){}
@@ -174,21 +178,23 @@
   $('bSair').onclick=function(){encerrar()};
 
   // ---------- abas ----------
-  var DO_MAIS={mensagem:1,numeros:1,clientes:1,servicos:1,historico:1,seguranca:1,ajuda:1,conta:1,profissionais:1,caixa:1,estoque:1,perfil:1,ficha:1};
+  var DO_MAIS={tarefas:1,mensagem:1,numeros:1,clientes:1,servicos:1,historico:1,seguranca:1,ajuda:1,conta:1,profissionais:1,caixa:1,estoque:1,perfil:1,ficha:1};
   function irAba(n){
     if(!document.querySelector('[data-aba="'+n+'"]')||(n==='retorno'&&!rtela)||(n==='mensagem'&&!msgTela)||(n==='ficha'&&!ftela)||(n==='video'&&!vtela))n='inicio';
     var antes=abaAtual;
+    if(n==='tarefas'&&antes!=='tarefas'){tar.volta=antes==='inicio'?'inicio':'mais';var tv=$('tarVoltar');if(tv){tv.setAttribute('data-ir',tar.volta);$('tarVoltarT').textContent=tar.volta==='inicio'?'Início':'Mais'}}
     if(n==='supervisao'&&antes!=='supervisao'){sup.volta=antes==='inicio'||antes==='estoque'?antes:'mais';var sv=$('supVoltar');if(sv){sv.setAttribute('data-ir',sup.volta);$('supVoltarT').textContent={inicio:'Início',estoque:'Estoque',mais:'Mais'}[sup.volta]}}
     abaAtual=n;var nav=DO_MAIS[n]?'mais':n;
     if(n==='supervisao')nav=sup.volta==='inicio'?'inicio':'mais';
     if(n==='video')nav='inicio';
+    if(n==='tarefas')nav=tar.volta==='inicio'?'inicio':'mais';
     if(n==='faturamento')nav=fat.volta==='numeros'?'mais':'inicio';
     if(n==='retorno')nav=rtela.volta==='clientes'?'mais':rtela.volta;
     [].forEach.call(document.querySelectorAll('[data-aba]'),function(x){x.hidden=x.getAttribute('data-aba')!==n});
     [].forEach.call(document.querySelectorAll('[data-aba-btn]'),function(b){b.setAttribute('aria-current',b.getAttribute('data-aba-btn')===nav?'page':'false')});
     try{sessionStorage.setItem('amanda-aba',n)}catch(e){}
     window.scrollTo(0,0);
-    if(n==='historico'&&sess)carregarHist(true);
+    if(n==='historico'&&sess){if(hist.modo==='alt')carregarAlt();else carregarHist(true)}
     if(n==='clientes'&&sess)carregarClientes();
     if(n==='numeros'&&sess)carregarNumeros();
     if(n==='faturamento'&&sess&&eu)carregarFat();
@@ -199,6 +205,7 @@
     if(n==='supervisao'){desenharSup();if(sess)carregarSup()}
     if(n==='perfil'){desenharPerfil();if(sess)carregarClientes()}
     if(n==='ficha')desenharFicha();
+    if(n==='tarefas'){desenharTarefas();if(sess)carregarTarefas()}
     if(n==='video')desenharVideo();
     if(n==='conta')$('cEmail').textContent=sess&&emailSessao()?'Conectada como '+emailSessao():'Conectada';
     if(n==='seguranca')verSeguranca();
@@ -777,6 +784,7 @@
   document.addEventListener('click',function(e){
     var t=e.target;
     if(t.closest('[data-fechar]')){$('toast').hidden=true;return}
+    if(t.closest('[data-desf-rapido]')){$('toast').hidden=true;var au=desfRapido;desfRapido=null;if(typeof au==='function')au();else if(au)desfazerJa(au,null);return}
     var lm=t.closest('[data-lembrete]');if(lm){marcarLembrete(lm.getAttribute('data-lembrete'));return}
     if(t===$('veu')&&$('envio').hidden){fecharSheet();return}
     var ab=t.closest('[data-abrir]');if(ab){abrirSheet(ab.getAttribute('data-abrir'));return}
@@ -1369,6 +1377,71 @@
       h+='<div class="hrow"><i class="hic '+f.ic+'"></i><div><div class="ht">'+f.t+'</div><div class="hd">'+esc(f.d)+'</div></div><time>'+esc(p.h)+'</time></div>'});
     el.innerHTML=h;$('hMais').hidden=hist.fim;
   }
+  // ---------- alterações do caixa, do estoque e das fichas, com "Desfazer" ----------
+  function modoHist(m){hist.modo=m;[].forEach.call(document.querySelectorAll('[data-hseg]'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-hseg')===m)});
+    $('hAgenda').hidden=m!=='agenda';$('hAlt').hidden=m!=='alt';if(m==='alt')carregarAlt();else carregarHist(true)}
+  function carregarAlt(){if(!sess||!eu)return;var minha=++alt.seq;if(!alt.lista)desenharAlt();
+    api('POST','rpc/alteracoes',comProf({})).then(function(j){if(minha!==alt.seq)return;alt.erro=j?'':'acesso';alt.lista=j||[];desenharAlt()},
+      function(e){if(minha!==alt.seq||e==='sessao')return;alt.erro=e==='ausente'?'banco':e==='rede'?'rede':'erro';alt.lista=null;desenharAlt()})}
+  var ALT_POR={mexido:'Este lançamento foi mudado por fora do painel. Veja a Supervisão.',depois:'Para desfazer esta, desfaça antes a mudança mais nova deste mesmo item.',usado:'Parte já saiu do estoque. Para desfazer, desfaça antes as saídas.',tem_estoque:'O produto ainda tem estoque, por isso continua na lista.'};
+  function mudFicha(A,D){A=A||{};D=D||{};var m=[],l=function(v){return (v||[]).join(', ')};
+    if((A.nascimento||'')!==(D.nascimento||''))m.push(['Data de nascimento',A.nascimento?dataBR(A.nascimento):'—',D.nascimento?dataBR(D.nascimento):'—']);
+    if(l(A.procura)!==l(D.procura))m.push(['O que procura',l(A.procura)||'—',l(D.procura)||'—']);
+    if((A.conheceu||'')!==(D.conheceu||''))m.push(['Como conheceu',A.conheceu||'—',D.conheceu||'—']);
+    if((A.preferencias||'')!==(D.preferencias||''))m.push(['Preferências',A.preferencias||'—',D.preferencias||'—']);
+    if((A.obs||'')!==(D.obs||''))m.push(['Observações',A.obs||'—',D.obs||'—']);return m}
+  // cada alteração vira uma frase simples, com o que muda se ela desfizer
+  function altInfo(a){var A=a.antes||{},D=a.depois||{},X=a.depois||a.antes||{},r={ic:'edit',m:[]},q,nm='<b>'+esc(a.produto||'produto')+'</b>';
+    if(a.tabela==='caixa'){var dsc='<b>'+esc(X.descricao)+'</b> · <span class="nw">'+esc(rsO(X.valor))+'</span>';
+      if(a.acao==='criou'){r.t=(X.tipo==='entrada'?'Lançou uma entrada: ':'Lançou uma saída: ')+dsc;r.ic='ok';r.efeito='O lançamento sai do caixa. Ele continua guardado no histórico.'}
+      else if(a.acao==='apagou'){r.t='Apagou do caixa: '+dsc;r.ic='del';r.efeito='O lançamento volta para o caixa.'}
+      else{r.t='Mudou no caixa: <b>'+esc(A.descricao)+'</b>';r.m=mudancas(A,D)}}
+    else if(a.tabela==='produtos'){
+      if(a.acao==='criou'){r.t='Cadastrou o produto <b>'+esc(X.nome)+'</b>';r.ic='ok';r.efeito='O produto sai da lista do estoque.'}
+      else if(A.ativo===true&&D.ativo===false){r.t='Tirou <b>'+esc(A.nome)+'</b> da lista do estoque';r.ic='del';r.efeito='O produto volta para a lista do estoque.'}
+      else{r.t='Mudou o produto <b>'+esc(A.nome)+'</b>';r.m=mudancas({nome:A.nome,unidade:A.unidade,minimo:A.minimo},{nome:D.nome,unidade:D.unidade,minimo:D.minimo})}}
+    else if(a.tabela==='lotes'){r.t='Corrigiu o lote <b>'+esc(A.codigo)+'</b> de '+nm;r.m=mudancas({codigo:A.codigo,validade:A.validade},{codigo:D.codigo,validade:D.validade})}
+    else if(a.tabela==='estoque_mov'){q=qtd(X.quantidade)+' '+unP(a.unidade,X.quantidade);
+      if(X.tipo==='entrada'){r.t='Entrada de <b class="nw">'+esc(q)+'</b> de '+nm;r.ic='ok';r.efeito='Sai do estoque o que entrou ('+q+'). Fica registrado um lançamento ao contrário: nada é apagado.'}
+      else{r.t='Saída de <b class="nw">'+esc(q)+'</b> de '+nm;r.ic='rem';r.efeito='Volta para o estoque o que saiu ('+q+'). Fica registrado um lançamento ao contrário: nada é apagado.'}
+      r.d=(a.lote?'lote '+a.lote:'')+(X.motivo?(a.lote?' · ':'')+X.motivo:'')}
+    else if(a.tabela==='clientes'){var cn='<b>'+esc(a.cliente||'cliente')+'</b>';
+      if(a.acao==='criou'){r.t='Preencheu a ficha de '+cn;r.ic='ok';r.efeito='A ficha fica em branco de novo.'}else{r.t='Mudou a ficha de '+cn;r.m=mudFicha(A,D)}}
+    else r.t='Mudança';
+    if(r.m.length&&!r.efeito)r.efeito='Volta a ser como era:';
+    return r}
+  function desenharAlt(){var el=$('hAltLista');if(!el)return;
+    if(!alt.lista){el.innerHTML='<p class="vazio">'+(alt.erro==='banco'?'As mudanças do caixa, do estoque e das fichas aparecem aqui assim que o Kevin terminar uma atualização do painel.':alt.erro==='rede'?'Sem conexão agora. Tente de novo quando a internet voltar.':alt.erro?'Não consegui abrir as mudanças agora. Tente de novo.':'Carregando…')+'</p>';$('hAltMais').hidden=true;return}
+    if(!alt.lista.length){el.innerHTML='<p class="fat-calmo">Nada mudou no caixa, no estoque ou nas fichas nos últimos 30 dias.</p>';$('hAltMais').hidden=true;return}
+    var dia0=null,h='';
+    alt.lista.slice(0,alt.mais).forEach(function(a){var p=partesSP(a.em)||{d:'',h:''},f=altInfo(a),qm=quemFoi(a.quem);
+      if(p.d!==dia0){dia0=p.d;h+='<div class="hdia">'+esc(p.d?diaHist(p.d):'')+'</div>'}
+      var det=[f.d,todas()&&a.profissional?'com '+primeiro(nomeProf(a.profissional)):'',qm].filter(Boolean).join(' · ');
+      h+='<div class="hrow alt'+(a.desfeito_em?' feito':'')+'"><i class="hic '+f.ic+'"></i><div><div class="ht">'+f.t+'</div>'+
+        (f.m.length?'<div class="hd">'+esc(f.m.map(function(x){return x[0]+': '+x[1]+' → '+x[2]}).join(' · '))+'</div>':'')+(det?'<div class="hd">'+esc(det)+'</div>':'')+
+        (a.desfeito_em?'<span class="pil desf">'+IC_DESF+'Desfeito</span>':!a.porque?'<button class="btn ghost alt-desf" type="button" data-alt-desf="'+a.id+'">'+IC_DESF+'Desfazer</button>':ALT_POR[a.porque]?'<p class="alt-por">'+esc(ALT_POR[a.porque])+'</p>':'')+
+        '</div><time>'+esc(p.h)+'</time></div>'});
+    el.innerHTML=h;$('hAltMais').hidden=alt.lista.length<=alt.mais}
+  function perguntaDesfazer(id){var a=(alt.lista||[]).filter(function(x){return x.id===id})[0];if(!a)return;var f=altInfo(a);altSel=a;
+    abrirEnvio('<div><span class="estado pedido">Desfazer</span><div class="t" id="envT">Desfazer esta mudança?</div><div class="d">'+f.t+'</div></div>'+
+      '<div class="pergunta neutra">'+esc(f.efeito||'Volta a ser como era.')+'</div>'+(f.m.length?listaMud(f.m.map(function(x){return [x[0],x[2],x[1]]})):'')+
+      '<p class="nota">O desfazer também fica registrado. Nada é apagado.</p><p class="erro-c" id="altErro" role="alert" hidden></p>'+
+      '<button class="btn main" type="button" data-acao="alt-desf-sim">Sim, desfazer</button><button class="btn ghost" type="button" data-acao="fecharEnvio">Voltar</button>')}
+  var DESF_MSG={desfeito:'Isso já foi desfeito.',depois:ALT_POR.depois,mexido:ALT_POR.mexido,tem_estoque:ALT_POR.tem_estoque,duplicado:'Esse atendimento já foi lançado de novo no caixa. Ele não pode entrar duas vezes.',
+    repetido:'Já existe outro com esse nome. Mude o nome dele antes.',sem_acesso:'Você não tem acesso a essa mudança.',nao_da:'Essa mudança não pode ser desfeita.'};
+  function desfMsg(j){return j&&j.r==='usado'?'Parte já saiu do estoque (agora tem '+qtd(j.tem)+'). Para desfazer, desfaça antes as saídas.':DESF_MSG[j&&j.r]||'Não deu certo. Tente de novo.'}
+  // desfaz e atualiza tudo o que pode ter mudado (caixa, estoque, clientes, supervisão e a lista)
+  function desfazerJa(id,b){if(b)b.disabled=true;
+    return api('POST','rpc/desfazer',{p_id:id}).then(function(j){
+      if(!j||j.r!=='ok'){if(b)erroEm('altErro',desfMsg(j));else toast(desfMsg(j),true);if(abaAtual==='historico'&&hist.modo==='alt')carregarAlt();return}
+      if(b)fecharEnvio();toast('Pronto, desfeito.');sup.em=0;
+      if(cx.dados)carregarCaixa();if(est.dados)carregarEstoque();if(clientes)carregarClientes();carregarSup();if(abaAtual==='historico'&&hist.modo==='alt')carregarAlt()},
+      function(e){if(e==='sessao')return;var t=falhaTxt(e,'O desfazer');if(b)erroEm('altErro',t);else toast(t,true)}).then(function(){if(b)b.disabled=false})}
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-hseg],[data-alt-desf],#hAltMais,[data-acao="alt-desf-sim"]');if(!b)return;
+    if(b.hasAttribute('data-hseg')){var m=b.getAttribute('data-hseg');if(m!==hist.modo)modoHist(m);return}
+    if(b.hasAttribute('data-alt-desf')){perguntaDesfazer(+b.getAttribute('data-alt-desf'));return}
+    if(b.id==='hAltMais'){alt.mais+=40;desenharAlt();return}
+    if(altSel)desfazerJa(altSel.id,b)});
   var tBusca;
   $('hBusca').oninput=function(){var v=this.value;clearTimeout(tBusca);tBusca=setTimeout(function(){hist.busca=v.trim();carregarHist(true)},350)};
   $('hMais').onclick=function(){carregarHist(false)};
@@ -1860,6 +1933,7 @@
   // Caixa, estoque com lote e validade, supervisão, ficha da cliente e ideias de vídeo
   // =====================================================================
   var SVGI='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  var IC_DESF=SVGI+'<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
   var IC_MAIS=SVGI+'<path d="M12 5v14M5 12h14"/></svg>',IC_MENOS=SVGI+'<path d="M5 12h14"/></svg>',
       IC_ENT=SVGI+'<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',IC_SAI=SVGI+'<path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></svg>',
       IC_DET=SVGI+'<path d="M4 6h16M4 12h16M4 18h10"/></svg>',IC_OK=SVGI+'<path d="M20 6L9 17l-5-5"/></svg>',
@@ -1889,13 +1963,15 @@
     if(A.nome!==undefined&&A.nome!==D.nome)m.push(['Nome',A.nome,D.nome]);
     if(A.unidade!==undefined&&A.unidade!==D.unidade)m.push(['Unidade',A.unidade,D.unidade]);
     if(A.minimo!==undefined&&+A.minimo!==+D.minimo)m.push(['Mínimo',qtd(A.minimo),qtd(D.minimo)]);
+    if(A.obs!==undefined&&(A.obs||'')!==(D.obs||''))m.push(['Observação',A.obs||'—',D.obs||'—']);
     return m}
   function listaMud(m){return '<ul class="mudou">'+m.map(function(x){return '<li><span>'+esc(x[0])+': <s>'+esc(x[1])+'</s> → <b>'+esc(x[2])+'</b></span></li>'}).join('')+'</ul>'}
   function histHtml(hs){
     var l=(hs||[]).map(function(a){var m=a.acao==='mudou'?mudancas(a.antes,a.depois):[],t=a.acao==='criou'?'Lançado':a.acao==='apagou'?'Apagado':'Mudado';
-      if(a.acao==='mudou'&&a.antes&&a.depois&&a.antes.ativo===true&&a.depois.ativo===false)t='Tirado da lista';
+      if(a.desfazer)t=a.acao==='mudou'&&a.antes&&!a.antes.apagado_em?'Desfeito (voltou a ser como era)':a.acao==='mudou'?'Desfeito (voltou para o caixa)':'Desfeito (saiu do caixa)';
+      else if(a.acao==='mudou'&&a.antes&&a.depois&&a.antes.ativo===true&&a.depois.ativo===false)t='Tirado da lista';
       else if(a.acao==='mudou'&&!m.length)return '';
-      return '<li><b>'+t+'</b>'+(m.length?': '+esc(m.map(function(x){return x[0].toLowerCase()+' '+x[1]+' → '+x[2]}).join(' · ')):'')+'<small>'+esc(quandoFoi(a.em))+(quemFoi(a.quem)?' · '+esc(quemFoi(a.quem)):'')+'</small></li>'}).join('');
+      return '<li><b>'+t+'</b>'+(a.desfeito_em?' <span class="tag-mud">desfeito</span>':'')+(m.length?': '+esc(m.map(function(x){return x[0].toLowerCase()+' '+x[1]+' → '+x[2]}).join(' · ')):'')+'<small>'+esc(quandoFoi(a.em))+(quemFoi(a.quem)?' · '+esc(quemFoi(a.quem)):'')+'</small></li>'}).join('');
     return l?'<ul class="cx-hist">'+l+'</ul>':'<p class="nota">Sem mudanças.</p>'}
   function falhaTxt(e,o){return e==='rede'?'Sem conexão agora. Tente de novo quando a internet voltar.':e==='ausente'?o+' vai funcionar assim que o Kevin terminar uma atualização do painel.':'Não deu certo. Tente de novo.'}
   function erroEm(id,t){var e=$(id);if(e){e.textContent=t||'';e.hidden=!t;if(t)try{e.scrollIntoView({block:'nearest'})}catch(x){}}}
@@ -1932,7 +2008,7 @@
     else h+='<div class="card" style="margin-top:12px"><ul class="cx-lista">'+l.map(function(x){
       var info=[x.categoria,FORMAS[x.forma],todas()&&x.profissional?'com '+primeiro(nomeProf(x.profissional)):''].filter(Boolean).map(esc).join(' · ');
       return '<li><button type="button" data-cx-item="'+esc(x.id)+'"><span class="cx-dt">'+x.data.slice(8,10)+'<small>'+esc(semana(x.data).slice(0,3))+'</small></span>'+
-        '<span class="cx-tx"><b>'+esc(x.descricao)+'</b><small>'+(info||(x.tipo==='entrada'?'Entrada':'Saída'))+(x.mudado?' <span class="tag-mud">editado</span>':'')+'</small></span>'+
+        '<span class="cx-tx"><b>'+esc(x.descricao)+'</b><small>'+(info||(x.tipo==='entrada'?'Entrada':'Saída'))+(x.mudado?' <span class="tag-mud">editado</span>':'')+'</small>'+(x.obs?'<small class="cx-ob">'+esc(x.obs)+'</small>':'')+'</span>'+
         '<span class="cx-v '+x.tipo+'">'+(x.tipo==='saida'?'− ':'+ ')+dinheiro(x.valor)+'</span></button></li>'}).join('')+'</ul></div>';
     box.innerHTML=h;
   }
@@ -1949,6 +2025,7 @@
     h+='<label for="cxData">Data</label><input type="date" id="cxData" max="'+hojeSP()+'" value="'+esc(o.data||hojeSP())+'">';
     if(!doAt)h+='<span class="label">Categoria</span><div class="chips" role="group" aria-label="Categoria">'+cats.concat(o.categoria&&cats.indexOf(o.categoria)<0?[o.categoria]:[]).map(function(c){return '<button class="chip" type="button" data-cx-cat="'+esc(c)+'" aria-pressed="'+(o.categoria===c)+'">'+esc(c)+'</button>'}).join('')+'</div>';
     h+='<span class="label">'+(ent?(doAt||o.categoria==='Atendimento'?'Como ela pagou?':'Como recebeu?'):'Como você pagou?')+'</span><div class="chips" role="group" aria-label="Forma de pagamento">'+['pix','dinheiro','debito','credito'].map(function(f){return '<button class="chip" type="button" data-cx-forma="'+f+'" aria-pressed="'+(o.forma===f)+'">'+FORMAS[f]+'</button>'}).join('')+'</div>';
+    h+='<label for="cxObs">Observação <small class="opc">(se quiser)</small></label><textarea id="cxObs" maxlength="300" rows="2" placeholder="'+(ent?'Ex.: pagou metade no Pix e metade em dinheiro':'Ex.: comprei na loja do centro, nota guardada')+'">'+esc(o.obs||'')+'</textarea>';
     if(todas()&&!o.id&&!doAt){var ps=(profs||[]).filter(function(q){return q.ativo!==false});
       if(ps.length>1)h+='<label for="cxProf">De quem é</label><select id="cxProf">'+ps.map(function(q){return '<option value="'+esc(q.id)+'"'+(q.id===minhaProf()?' selected':'')+'>'+esc(q.nome)+'</option>'}).join('')+'</select>'}
     h+='<p class="erro-c" id="cxErro" role="alert" hidden></p><button class="btn main" type="button" data-acao="cx-salvar">'+(o.id?'Continuar':'Salvar no caixa')+'</button><button class="btn ghost" type="button" data-acao="'+(o.id?'cx-voltar-item':'fecharEnvio')+'">'+(o.id?'Voltar':'Cancelar')+'</button>';
@@ -1959,15 +2036,16 @@
     if(!ds){erroEm('cxErro','Escreva '+(o.tipo==='entrada'?'o que entrou.':'com o que você gastou.'));return null}
     if(v==null||isNaN(v)||v<=0){erroEm('cxErro','Escreva o valor só com números. Exemplo: 48,50');return null}
     if(!d||d>hojeSP()){erroEm('cxErro','Escolha uma data até hoje.');return null}
-    erroEm('cxErro','');return {descricao:ds,valor:v,data:d,categoria:o.categoria||null,forma:o.forma||null,prof:$('cxProf')?$('cxProf').value:null}}
+    var ob=$('cxObs')?$('cxObs').value.replace(/\s+/g,' ').trim():'';
+    erroEm('cxErro','');return {descricao:ds,valor:v,data:d,categoria:o.categoria||null,forma:o.forma||null,obs:ob||null,prof:$('cxProf')?$('cxProf').value:null}}
   var CX_MSG={dados:'Confira o valor e a descrição.',data:'Escolha uma data até hoje.',duplicado:'Esse atendimento já está no caixa.',
     atendimento:'Esse atendimento ainda não pode entrar no caixa: ele ainda não aconteceu ou a cliente não veio.',sem_acesso:'Você não tem acesso a esse lançamento.'};
   function cxSalvar(b){
     var o=cxForm;if(!o)return;
     if(o.etapa==='confirmar'){b.disabled=true;var x=o.novo;
-      api('POST','rpc/caixa_editar',{p_id:o.id,p_data:x.data,p_descricao:x.descricao,p_valor:x.valor,p_categoria:x.categoria,p_forma:x.forma}).then(function(j){
+      api('POST','rpc/caixa_editar',{p_id:o.id,p_data:x.data,p_descricao:x.descricao,p_valor:x.valor,p_categoria:x.categoria,p_forma:x.forma,p_obs:x.obs}).then(function(j){
         if(!j||(j.r!=='ok'&&j.r!=='igual')){erroEm('cxErro',CX_MSG[j&&j.r]||'Não deu certo. Tente de novo.');return}
-        fecharEnvio();toast('Mudança salva. O histórico guardou o antes e o depois.');carregarCaixa();sup.em=0},function(e){if(e!=='sessao')erroEm('cxErro',falhaTxt(e,'O caixa'))}).then(function(){b.disabled=false});return}
+        fecharEnvio();if(j.r==='ok')toastDesf('Mudança salva. O histórico guardou o antes e o depois.',j.aud);else toast('Nada mudou.');carregarCaixa();sup.em=0},function(e){if(e!=='sessao')erroEm('cxErro',falhaTxt(e,'O caixa'))}).then(function(){b.disabled=false});return}
     var x=cxLer();if(!x)return;
     if(o.id){var m=mudancas(o.antes,x);
       if(!m.length){fecharEnvio();toast('Nada mudou.');return}
@@ -1977,9 +2055,9 @@
         '<button class="btn main" type="button" data-acao="cx-salvar">Sim, salvar a mudança</button><button class="btn ghost" type="button" data-acao="cx-voltar-form">Voltar</button>');
       return}
     b.disabled=true;
-    api('POST','rpc/caixa_lancar',{p_tipo:o.tipo,p_data:x.data,p_descricao:x.descricao,p_valor:x.valor,p_categoria:x.categoria,p_forma:x.forma,p_horario:o.horario||null,p_prof:o.horario?null:(x.prof||minhaProf())}).then(function(j){
+    api('POST','rpc/caixa_lancar',{p_tipo:o.tipo,p_data:x.data,p_descricao:x.descricao,p_valor:x.valor,p_categoria:x.categoria,p_forma:x.forma,p_horario:o.horario||null,p_prof:o.horario?null:(x.prof||minhaProf()),p_obs:x.obs}).then(function(j){
       if(!j||j.r!=='ok'){erroEm('cxErro',CX_MSG[j&&j.r]||'Não deu certo. Tente de novo.');if(j&&j.r==='duplicado')carregarCaixa();return}
-      fecharEnvio();toast(o.tipo==='entrada'?'Entrada salva no caixa.':'Saída salva no caixa.');cx.mes=primeiroDoMes(x.data);carregarCaixa();sup.em=0},
+      fecharEnvio();toastDesf(o.tipo==='entrada'?'Entrada salva no caixa.':'Saída salva no caixa.',j.aud);cx.mes=primeiroDoMes(x.data);carregarCaixa();sup.em=0},
       function(e){if(e!=='sessao')erroEm('cxErro',falhaTxt(e,'O caixa'))}).then(function(){b.disabled=false});
   }
   function cxItem(id){return ((cx.dados&&cx.dados.lancamentos)||[]).filter(function(q){return q.id===id})[0]}
@@ -1988,6 +2066,7 @@
     abrirEnvio('<div><span class="estado '+(ent?'confirmado':'pedido')+'">'+(ent?'Entrada':'Saída')+'</span><div class="t" id="envT">'+esc(x.descricao)+'</div><div class="d">'+(ent?'+ ':'− ')+esc(rsO(x.valor))+'</div></div>'+
       '<ul class="cx-det"><li><span>Data</span><span>'+dataBR(x.data)+'</span></li>'+(x.categoria?'<li><span>Categoria</span><span>'+esc(x.categoria)+'</span></li>':'')+(x.forma?'<li><span>Pagamento</span><span>'+esc(FORMAS[x.forma])+'</span></li>':'')+
         (x.horario_id?'<li><span>Veio de</span><span>um atendimento da agenda</span></li>':'')+(todas()&&x.profissional?'<li><span>Profissional</span><span>'+esc(nomeProf(x.profissional))+'</span></li>':'')+'</ul>'+
+      (x.obs?'<div class="cx-obs"><span>Observação</span>'+esc(x.obs)+'</div>':'')+
       '<span class="label">Histórico</span><div id="cxHist"><p class="nota">Carregando…</p></div>'+
       '<div class="row"><button class="btn ghost" type="button" data-acao="cx-editar">Mudar</button><button class="btn bad" type="button" data-acao="cx-perg-apagar">Apagar…</button></div>'+
       '<button class="btn ghost" type="button" data-acao="fecharEnvio">Fechar</button>');
@@ -1995,7 +2074,7 @@
   }
   function cxApagar(b){var x=cxForm&&cxForm.item;if(!x)return;b.disabled=true;
     api('POST','rpc/caixa_apagar',{p_id:x.id}).then(function(j){if(!j||j.r!=='ok'){erroEm('cxErro',CX_MSG[j&&j.r]||'Não deu certo. Tente de novo.');return}
-      fecharEnvio();toast('Lançamento apagado. Ele continua guardado no histórico.');carregarCaixa();sup.em=0},function(e){if(e!=='sessao')erroEm('cxErro',falhaTxt(e,'O caixa'))}).then(function(){b.disabled=false})}
+      fecharEnvio();toastDesf('Lançamento apagado. Ele continua guardado no histórico.',j.aud);carregarCaixa();sup.em=0},function(e){if(e!=='sessao')erroEm('cxErro',falhaTxt(e,'O caixa'))}).then(function(){b.disabled=false})}
 
   // ---------- estoque ----------
   var UNIDADES=['unidade','caixa','pacote','frasco','tubo','par','ml','g'];
@@ -2055,7 +2134,7 @@
     api('POST','rpc/produto_salvar',{p_id:p?p.id:null,p_nome:x.nome,p_unidade:x.unidade,p_minimo:x.minimo,p_prof:p?null:minhaProf()}).then(function(j){
       if(!j||j.r!=='ok'){erroEm('esErro',esMsg(j));return}
       fecharEnvio();sup.em=0;
-      if(p){toast('Produto atualizado.');carregarEstoque();carregarSup();return}
+      if(p){toastDesf('Produto atualizado.',j.aud);carregarEstoque();carregarSup();return}
       toast('Cadastrado! Agora lance a primeira entrada, com lote e validade.');
       carregarEstoque().then(function(){if(prodPorId(j.id))formEntrada(j.id)})},function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
   function esMsg(j){var r=j&&j.r;return r==='lote'?'Lote e validade são obrigatórios.':
@@ -2089,7 +2168,7 @@
     erroEm('esErro','');b.disabled=true;
     api('POST','rpc/estoque_entrada',{p_produto:p.id,p_lote:lote,p_validade:existe?null:val,p_quantidade:q,p_data:d,p_motivo:m}).then(function(j){
       if(!j||j.r!=='ok'){erroEm('esErro',esMsg(j));return}
-      fecharEnvio();toast('Entrada salva: '+qtd(q)+' '+unP(p.unidade,q)+'.');carregarEstoque();carregarSup()},function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
+      fecharEnvio();toastDesf('Entrada salva: '+qtd(q)+' '+unP(p.unidade,q)+'.',j.aud);carregarEstoque();carregarSup()},function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
   function formSaida(id){var p=prodPorId(id);if(!p)return;var hj=hojeSP(),ls=(p.lotes||[]).filter(function(l){return +l.quantidade>0}).sort(function(a,c){return a.validade<c.validade?-1:a.validade>c.validade?1:0});if(!ls.length)return;
     estForm={tipo:'saida',p:p,lote:ls[0].id,motivo:'Uso em atendimento'};
     abrirEnvio('<div><span class="estado pedido">Saída</span><div class="t" id="envT">Saiu '+esc(p.nome)+'</div><div class="d">'+(ls.length>1?'O lote que vence primeiro já vem marcado.':'Confira o lote e a quantidade.')+'</div></div>'+
@@ -2113,11 +2192,11 @@
     erroEm('esErro','');b.disabled=true;
     api('POST','rpc/estoque_saida',{p_produto:p.id,p_lote:l.id,p_quantidade:q,p_data:d,p_motivo:m}).then(function(j){
       if(!j||j.r!=='ok'){erroEm('esErro',esMsg(j));if(j&&j.r==='sem_saldo')carregarEstoque();return}
-      fecharEnvio();toast('Saída salva: '+qtd(q)+' '+unP(p.unidade,q)+'.');carregarEstoque();carregarSup()},function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
+      fecharEnvio();toastDesf('Saída salva: '+qtd(q)+' '+unP(p.unidade,q)+'.',j.aud);carregarEstoque();carregarSup()},function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
   function abrirDetalhes(id){var p=prodPorId(id);if(!p)return;estForm={tipo:'det',p:p};var hj=hojeSP(),ls=p.lotes||[],mv=p.movimentos||[];
     var h='<div><span class="estado livre">Estoque</span><div class="t" id="envT">'+esc(p.nome)+'</div><div class="d">Tem '+qtd(p.total)+' '+esc(unP(p.unidade,p.total))+(+p.minimo>0?' · mínimo '+qtd(p.minimo):'')+'</div></div>';
     if(ls.length)h+='<span class="label">Lotes</span><div class="lotes-op">'+ls.map(function(l){return '<button class="lote-op'+(l.validade<hj&&+l.quantidade>0?' venc':'')+'" type="button" data-es-corrigir="'+esc(l.id)+'"><b>Lote '+esc(l.codigo)+'</b><small>Validade '+dataBR(l.validade)+' · tocar para corrigir</small><span class="q">'+qtd(l.quantidade)+'</span></button>'}).join('')+'</div>';
-    h+='<span class="label">Últimas entradas e saídas</span>'+(mv.length?'<ul class="mov">'+mv.map(function(m){return '<li><span>'+esc(m.motivo)+'<br><small>'+dataBR(m.data)+' · lote '+esc(m.lote)+'</small></span><span class="'+(m.tipo==='entrada'?'m-e':'m-s')+'">'+(m.tipo==='entrada'?'+ ':'− ')+qtd(m.quantidade)+'</span></li>'}).join('')+'</ul>':'<p class="nota">Nada lançado ainda.</p>');
+    h+='<span class="label">Últimas entradas e saídas</span>'+(mv.length?'<ul class="mov">'+mv.map(function(m){return '<li'+(m.desfeito?' class="desfeito"':m.desfazer?' class="desfaz"':'')+'><span>'+esc(m.motivo)+(m.desfeito?' <span class="tag-mud">desfeito</span>':'')+'<br><small>'+dataBR(m.data)+' · lote '+esc(m.lote)+'</small></span><span class="'+(m.tipo==='entrada'?'m-e':'m-s')+'">'+(m.tipo==='entrada'?'+ ':'− ')+qtd(m.quantidade)+'</span></li>'}).join('')+'</ul>':'<p class="nota">Nada lançado ainda.</p>');
     h+='<button class="btn ghost" type="button" data-acao="es-mudar">Mudar nome, unidade ou mínimo</button>'+(+p.total>0?'':'<button class="btn bad" type="button" data-acao="es-perg-arq">Tirar da lista…</button>')+'<button class="btn ghost" type="button" data-acao="fecharEnvio">Fechar</button>';
     abrirEnvio(h)}
   function formLote(lid){var p=estForm.p,l=(p.lotes||[]).filter(function(x){return x.id===lid})[0];if(!l)return;estForm={tipo:'lote',p:p,l:l};
@@ -2127,7 +2206,7 @@
   function salvarLote(b){var f=estForm,l=f.l;
     if(f.etapa==='confirmar'){b.disabled=true;
       api('POST','rpc/lote_editar',{p_lote:l.id,p_codigo:f.novo.codigo,p_validade:f.novo.validade}).then(function(j){
-        if(!j||(j.r!=='ok'&&j.r!=='igual')){erroEm('esErro',esMsg(j));return}fecharEnvio();toast('Lote corrigido. A correção fica registrada na supervisão.');carregarEstoque();carregarSup()},
+        if(!j||(j.r!=='ok'&&j.r!=='igual')){erroEm('esErro',esMsg(j));return}fecharEnvio();if(j.r==='ok')toastDesf('Lote corrigido. A correção fica registrada na supervisão.',j.aud);else toast('Nada mudou.');carregarEstoque();carregarSup()},
         function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false});return}
     var c=$('esLote').value.trim(),v=$('esVal').value;
     if(!c||!v){erroEm('esErro','Lote e validade são obrigatórios.');return}
@@ -2137,7 +2216,7 @@
       '<p class="nota">A correção aparece na supervisão por 30 dias, para conferência.</p><p class="erro-c" id="esErro" role="alert" hidden></p>'+
       '<button class="btn main" type="button" data-acao="es-lote">Sim, corrigir</button><button class="btn ghost" type="button" data-acao="es-voltar-det">Voltar</button>')}
   function arquivarProduto(b){var p=estForm.p;b.disabled=true;
-    api('POST','rpc/produto_arquivar',{p_id:p.id}).then(function(j){if(!j||j.r!=='ok'){erroEm('esErro',esMsg(j));return}fecharEnvio();toast(p.nome+' saiu da lista. O histórico continua guardado.');carregarEstoque();carregarSup()},
+    api('POST','rpc/produto_arquivar',{p_id:p.id}).then(function(j){if(!j||j.r!=='ok'){erroEm('esErro',esMsg(j));return}fecharEnvio();toastDesf(p.nome+' saiu da lista. O histórico continua guardado.',j.aud);carregarEstoque();carregarSup()},
       function(e){if(e!=='sessao')erroEm('esErro',falhaTxt(e,'O estoque'))}).then(function(){b.disabled=false})}
 
   // ---------- supervisão ----------
@@ -2165,31 +2244,58 @@
     box.innerHTML=h}
 
   // ---------- ficha (perfil) da cliente ----------
-  var FAIXAS=['18-24','25-34','35-44','45-59','60+'],ROT_FAIXA={'18-24':'18 a 24','25-34':'25 a 34','35-44':'35 a 44','45-59':'45 a 59','60+':'60 ou mais'};
+  // faixas de idade do perfil (calculadas pela data de nascimento)
+  var FAIXAS=['menos-18','18-24','25-34','35-44','45-59','60+'],ROT_FAIXA={'menos-18':'Menos de 18','18-24':'18 a 24','25-34':'25 a 34','35-44':'35 a 44','45-59':'45 a 59','60+':'60 ou mais'};
   var PROCURA=['Aliviar dores','Ansiedade','Dormir melhor','Relaxar','Cuidar da pele','Cravos e espinhas','Manchas','Linhas de expressão','Autoestima','Um momento só dela'];
   var CONHECEU=['Instagram','Indicação de amiga','WhatsApp','Cartão ou folheto','Passou na frente','Família','Facebook','Google','Outro'];
-  function fichaOk(){return !!(clientes&&clientes.length&&('faixa_idade' in clientes[0]))}
-  function temFicha(x){return !!(x.faixa_idade||(x.procura&&x.procura.length)||x.conheceu||x.preferencias)}
-  function linhaFicha(x){var p=[];if(x.faixa_idade)p.push(ROT_FAIXA[x.faixa_idade]+' anos');if(x.procura&&x.procura.length)p.push('procura: '+x.procura.join(', ').toLowerCase());if(x.conheceu)p.push('conheceu: '+x.conheceu);
-    return p.length?'<div class="cli-pf">'+esc(p.join(' · '))+'</div>':''}
-  function abrirFicha(k){var x=cliPorChave(k);if(!x)return;ftela={k:k,x:x,faixa:x.faixa_idade||null,procura:(x.procura||[]).slice(),conheceu:x.conheceu||null,pref:x.preferencias||'',obs:x.obs||''};irAba('ficha')}
+  function fichaOk(){return !!(clientes&&clientes.length&&('nascimento' in clientes[0]))}
+  function temFicha(x){return !!(x.nascimento||(x.procura&&x.procura.length)||x.conheceu||x.preferencias)}
+  // data de nascimento: idade, faixa e próximo aniversário
+  function bissexto(a){return (a%4===0&&a%100!==0)||a%400===0}
+  function anosDe(n,hj){if(!n)return null;hj=hj||hojeSP();var a=+hj.slice(0,4)-+n.slice(0,4);if(hj.slice(5,10)<n.slice(5,10))a--;return a}
+  function faixaDe(n){var a=anosDe(n);return a==null?null:a<18?'menos-18':a<25?'18-24':a<35?'25-34':a<45?'35-44':a<60?'45-59':'60+'}
+  function niverEm(n,ano){var md=n.slice(5,10);if(md==='02-29'&&!bissexto(ano))md='02-28';return ano+'-'+md}
+  function proxNiver(n){var hj=hojeSP(),a=+hj.slice(0,4),d=niverEm(n,a);return d<hj?niverEm(n,a+1):d}
+  function diaMes(d){return +d.slice(8,10)+' de '+MESES[+d.slice(5,7)-1]}
+  function niverTxt(n){var d=proxNiver(n),k=difDias(hojeSP(),d);return k===0?'Faz aniversário hoje 🎂':k===1?'Faz aniversário amanhã 🎂':k<=7?'Faz aniversário em '+k+' dias ('+curta(d)+') 🎂':''}
+  function lerNasc(t){t=String(t||'').trim();if(!t)return {v:null};var m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t);
+    if(!m)return {erro:/^\d{1,2}\/\d{1,2}\/\d{2}$/.test(t)?'Escreva o ano com 4 números. Exemplo: 14/03/1992':'Escreva a data completa, assim: 14/03/1992'};
+    var d=+m[1],me=+m[2],a=+m[3],dt=new Date(Date.UTC(a,me-1,d));
+    if(me<1||me>12||d<1||dt.getUTCDate()!==d||dt.getUTCMonth()!==me-1)return {erro:'Essa data não existe. Confira o dia e o mês.'};
+    var iso=a+'-'+('0'+me).slice(-2)+'-'+('0'+d).slice(-2),hj=hojeSP();
+    if(iso>hj)return {erro:'A data de nascimento não pode ser depois de hoje.'};
+    if(anosDe(iso)>110)return {erro:'Confira o ano de nascimento.'};
+    return {v:iso}}
+  function mascaraData(el){var d=el.value.replace(/\D/g,'').slice(0,8),v=d.length>4?d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4):d.length>2?d.slice(0,2)+'/'+d.slice(2):d;if(v!==el.value)el.value=v}
+  function nascInfo(){var el=$('fiNascInfo'),r=lerNasc(($('fiNasc')||{}).value);if(!el)return;
+    if(r.v){var a=anosDe(r.v),nt=niverTxt(r.v);el.textContent=a+(a===1?' ano':' anos')+' · '+(nt?nt.charAt(0).toLowerCase()+nt.slice(1):'aniversário em '+diaMes(r.v));el.hidden=false}else el.hidden=true}
+  function linhaFicha(x){var p=[],nv='';if(x.nascimento){var a=anosDe(x.nascimento);p.push(a+(a===1?' ano':' anos'));nv=niverTxt(x.nascimento)}
+    if(x.procura&&x.procura.length)p.push('procura: '+x.procura.join(', ').toLowerCase());if(x.conheceu)p.push('conheceu: '+x.conheceu);
+    return (nv?'<div class="cli-niver">'+esc(nv)+'</div>':'')+(p.length?'<div class="cli-pf">'+esc(p.join(' · '))+'</div>':'')}
+  function abrirFicha(k){var x=cliPorChave(k);if(!x)return;ftela={k:k,x:x,nasc:x.nascimento?dataBR(x.nascimento):'',procura:(x.procura||[]).slice(),conheceu:x.conheceu||null,pref:x.preferencias||'',obs:x.obs||''};irAba('ficha')}
   function desenharFicha(){var f=ftela,b=$('fichaCorpo');if(!f||!b)return;$('fichaSub').textContent=f.x.nome+' · só você vê';
     var extra=f.procura.filter(function(p){return PROCURA.indexOf(p)<0});
     b.innerHTML='<div class="card ficha">'+
-      '<span class="label">Faixa de idade</span><div class="chips" role="group" aria-label="Faixa de idade">'+FAIXAS.map(function(v){return '<button class="chip" type="button" data-fi-faixa="'+v+'" aria-pressed="'+(f.faixa===v)+'">'+ROT_FAIXA[v]+'</button>'}).join('')+'</div>'+
+      '<label for="fiNasc">Data de nascimento</label><input type="text" id="fiNasc" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="dd/mm/aaaa" value="'+esc(f.nasc)+'">'+
+      '<p class="fi-nasc" id="fiNascInfo" hidden></p>'+
       '<span class="label">O que ela procura <small style="font-weight:500;color:var(--muted)">(pode marcar mais de um)</small></span><div class="chips" role="group" aria-label="O que ela procura">'+PROCURA.concat(extra).map(function(v){return '<button class="chip" type="button" data-fi-proc="'+esc(v)+'" aria-pressed="'+(f.procura.indexOf(v)>=0)+'">'+esc(v)+'</button>'}).join('')+'</div>'+
       '<div class="ficha-outro"><input type="text" id="fiOutro" maxlength="40" autocomplete="off" placeholder="Outro motivo" aria-label="Outro motivo"><button class="btn ghost" type="button" data-acao="fi-outro">Incluir</button></div>'+
       '<span class="label">Como conheceu o Studio</span><div class="chips" role="group" aria-label="Como conheceu o Studio">'+CONHECEU.map(function(v){return '<button class="chip" type="button" data-fi-con="'+esc(v)+'" aria-pressed="'+(f.conheceu===v)+'">'+esc(v)+'</button>'}).join('')+'</div>'+
       '<label for="fiPref">Preferências</label><textarea id="fiPref" maxlength="300" placeholder="Ex.: prefere sábado de manhã, gosta de música calma, prefere conversar pouco">'+esc(f.pref)+'</textarea>'+
       '<label for="oTexto">Observações</label><textarea id="oTexto" maxlength="500" placeholder="Ex.: pele sensível, alergia a…">'+esc(f.obs)+'</textarea>'+
       '<p class="nota">Anote só o que ajuda no atendimento. Só você vê esta ficha.</p><p class="erro-c" id="fiErro" role="alert" hidden></p>'+
-      '<button class="btn main" type="button" id="fichaSalvar" data-acao="fi-salvar">Salvar ficha</button></div>'}
-  function fichaGuardaTexto(){if(!ftela)return;var a=$('fiPref'),o=$('oTexto');if(a)ftela.pref=a.value;if(o)ftela.obs=o.value}
-  function salvarFicha(b){var f=ftela;if(!f)return;fichaGuardaTexto();b.disabled=true;
-    api('POST','rpc/salvar_ficha',comProf({p_chave:f.k,p_faixa:f.faixa,p_procura:f.procura,p_conheceu:f.conheceu,p_preferencias:f.pref,p_obs:f.obs})).then(function(j){
-      if(!j||j.r!=='ok'){erroEm('fiErro',j&&j.r==='sem_acesso'?'Você não tem acesso à ficha desta cliente.':'Confira os campos e tente de novo.');return}
-      var x=cliPorChave(f.k);if(x){x.faixa_idade=f.faixa;x.procura=f.procura.length?f.procura.slice():null;x.conheceu=f.conheceu;x.preferencias=f.pref.trim()||null;x.obs=f.obs.trim()||null}
-      toast('Ficha salva.');ftela=null;irAba('clientes')},function(e){if(e!=='sessao')erroEm('fiErro',falhaTxt(e,'A ficha completa'))}).then(function(){b.disabled=false})}
+      '<button class="btn main" type="button" id="fichaSalvar" data-acao="fi-salvar">Salvar ficha</button></div>';nascInfo()}
+  function fichaGuardaTexto(){if(!ftela)return;var a=$('fiPref'),o=$('oTexto'),n=$('fiNasc');if(a)ftela.pref=a.value;if(o)ftela.obs=o.value;if(n)ftela.nasc=n.value}
+  function fichaIgual(x,nasc,f){var sp=function(l){return (l||[]).slice().sort().join('|')};
+    return (x.nascimento||null)===nasc&&sp(x.procura)===sp(f.procura)&&(x.conheceu||null)===(f.conheceu||null)&&(x.preferencias||'')===f.pref.trim()&&(x.obs||'')===f.obs.trim()}
+  function salvarFicha(b){var f=ftela;if(!f)return;fichaGuardaTexto();var nr=lerNasc(f.nasc);
+    if(nr.erro){erroEm('fiErro',nr.erro);var ni=$('fiNasc');if(ni)ni.focus();return}
+    var x0=cliPorChave(f.k);if(x0&&fichaIgual(x0,nr.v,f)){toast('Nada mudou.');ftela=null;irAba('clientes');return}
+    erroEm('fiErro','');b.disabled=true;
+    api('POST','rpc/salvar_ficha',comProf({p_chave:f.k,p_nascimento:nr.v,p_procura:f.procura,p_conheceu:f.conheceu,p_preferencias:f.pref,p_obs:f.obs})).then(function(j){
+      if(!j||j.r!=='ok'){erroEm('fiErro',j&&j.r==='sem_acesso'?'Você não tem acesso à ficha desta cliente.':j&&j.r==='nascimento'?'Confira a data de nascimento.':'Confira os campos e tente de novo.');return}
+      var x=cliPorChave(f.k);if(x){x.nascimento=nr.v;x.procura=f.procura.length?f.procura.slice():null;x.conheceu=f.conheceu;x.preferencias=f.pref.trim()||null;x.obs=f.obs.trim()||null}
+      toastDesf('Ficha salva.',j.aud);ftela=null;irAba('clientes')},function(e){if(e!=='sessao')erroEm('fiErro',falhaTxt(e,'A ficha completa'))}).then(function(){b.disabled=false})}
 
   // ---------- perfil das clientes (só com o que está anotado) ----------
   function barrasN(itens,tot,rot){var mx=0;itens.forEach(function(x){mx=Math.max(mx,x.n)});
@@ -2205,8 +2311,11 @@
       '<div class="pf-prog" aria-hidden="true"><i style="width:'+Math.round(m/n*100)+'%"></i></div><p class="num-x">'+(m?'Os números abaixo contam só o que está anotado nas fichas.':'Preencha a ficha das clientes em Clientes › Ficha. O perfil aparece aqui, sem nenhum número inventado.')+'</p></div>';
     function conta(fn){var o={},ord=[],tem=0;l.forEach(function(x){var v=fn(x);if(!v||(v.length===0))return;tem++;(Array.isArray(v)?v:[v]).forEach(function(k){if(!o[k]){o[k]={k:k,n:0};ord.push(o[k])}o[k].n++})});
       ord.sort(function(a,b){return b.n-a.n||(a.k<b.k?-1:1)});return {l:ord,tem:tem}}
-    var fx=conta(function(x){return x.faixa_idade});fx.l.sort(function(a,b){return FAIXAS.indexOf(a.k)-FAIXAS.indexOf(b.k)});
-    if(fx.tem)h+='<h2>Faixa de idade</h2><div class="card">'+barrasN(fx.l,fx.tem,function(k){return ROT_FAIXA[k]+' anos'})+'<p class="num-x">De '+vezes(fx.tem,'cliente com a idade anotada','clientes com a idade anotada')+'.</p></div>';
+    var fx=conta(function(x){return x.nascimento?faixaDe(x.nascimento):null});fx.l.sort(function(a,b){return FAIXAS.indexOf(a.k)-FAIXAS.indexOf(b.k)});
+    if(fx.tem)h+='<h2>Idade</h2><div class="card">'+barrasN(fx.l,fx.tem,function(k){return ROT_FAIXA[k]+' anos'})+'<p class="num-x">De '+vezes(fx.tem,'cliente com a data de nascimento anotada','clientes com a data de nascimento anotada')+'.</p></div>';
+    var hj=hojeSP(),nv=l.filter(function(x){return x.nascimento}).map(function(x){var d=proxNiver(x.nascimento);return {x:x,d:d,k:difDias(hj,d)}}).filter(function(o){return o.k<=30}).sort(function(a,b){return a.k-b.k});
+    if(nv.length)h+='<h2>Aniversários dos próximos 30 dias</h2><div class="card"><ul class="pf-niver">'+nv.map(function(o){var a=anosDe(o.x.nascimento,o.d);
+      return '<li'+(o.k===0?' class="hoje"':'')+'><span class="pn-d">'+(o.k===0?'Hoje':o.k===1?'Amanhã':esc(cap(semana(o.d)).slice(0,3))+', '+curta(o.d))+'</span><b>'+esc(o.x.nome)+'</b><small>'+(o.k===0?'faz ':'vai fazer ')+a+' anos</small></li>'}).join('')+'</ul></div>';
     var pr=conta(function(x){return x.procura});
     if(pr.tem)h+='<h2>O que elas procuram</h2><div class="card">'+barrasN(pr.l,pr.tem)+'<p class="num-x">De '+vezes(pr.tem,'cliente','clientes')+'. Cada uma pode procurar mais de uma coisa.</p></div>';
     var cn=conta(function(x){return x.conheceu});
@@ -2239,15 +2348,84 @@
       '<div class="card"><h3>Cuidados</h3><ul><li>Rosto, foto ou nome de cliente só com autorização por escrito.</li><li>Fale do que você faz e de como você cuida, sem prometer resultado.</li></ul></div>'+
       '<p class="calma">Sem pressa: grave quando der vontade 💛</p></div>'}
 
+  // ---------- tarefas (lista pessoal, por prioridade) ----------
+  var tar={dados:null,erro:'',seq:0,volta:'mais'},tarForm=null;
+  var PRI={1:{n:'Urgente',c:'urg'},2:{n:'Importante',c:'imp'},3:{n:'Pode esperar',c:'esp'}};
+  var IC_CK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  function carregarTarefas(){if(!sess||!eu)return;var minha=++tar.seq;
+    return api('POST','rpc/tarefas_lista',{}).then(function(j){if(minha!==tar.seq)return;tar.erro=j?'':'acesso';tar.dados=j||null;desenharTarefas();desenharTarIni()},
+      function(e){if(minha!==tar.seq||e==='sessao')return;tar.erro=e==='ausente'?'banco':e==='rede'?'rede':'erro';desenharTarefas();desenharTarIni()})}
+  function quandoTar(t){if(!t.para)return null;var k=difDias(hojeSP(),t.para);
+    return k<0?{t:'Atrasada · '+curta(t.para),c:'atr'}:k===0?{t:'Hoje',c:'hoje'}:k===1?{t:'Amanhã',c:''}:{t:cap(semana(t.para)).slice(0,3)+', '+curta(t.para),c:''}}
+  function atencaoTar(t){var q=quandoTar(t);return t.prioridade===1||(q&&(q.c==='atr'||q.c==='hoje'))}
+  function linhaTar(t,feita,comPri){var q=quandoTar(t),meta=(comPri?'<span class="tar-p '+PRI[t.prioridade].c+'"><i></i>'+PRI[t.prioridade].n+'</span>':'')+(q&&!feita?'<span class="tar-q '+q.c+'">'+esc(q.t)+'</span>':'');
+    return '<li class="tar'+(feita?' feita':'')+'"><button class="tar-ck" type="button" data-tar-ck="'+esc(t.id)+'" aria-pressed="'+!!feita+'" aria-label="'+(feita?'Desmarcar: ':'Marcar como feita: ')+esc(t.texto)+'">'+IC_CK+'</button>'+
+      '<button class="tar-tx" type="button" data-tar-ed="'+esc(t.id)+'"><span>'+esc(t.texto)+'</span>'+(meta?'<small>'+meta+'</small>':'')+'</button></li>'}
+  function tarPorId(id){var d=tar.dados;if(!d)return null;return (d.pendentes||[]).concat(d.feitas||[]).filter(function(t){return t.id===id})[0]||null}
+  function desenharTarefas(){var box=$('tarRes');if(!box||abaAtual!=='tarefas')return;var d=tar.dados;
+    $('tarNova').hidden=!d;
+    if(!d){box.innerHTML='<p class="vazio">'+(tar.erro==='banco'?'A lista de tarefas aparece aqui assim que o Kevin terminar uma atualização do painel.':tar.erro==='rede'?'Sem conexão agora. Tente de novo quando a internet voltar.':tar.erro?'Não consegui abrir as tarefas agora. Tente de novo.':'Carregando…')+'</p>';return}
+    var pe=d.pendentes||[],fe=d.feitas||[],h='';
+    if(!pe.length)h+='<div class="vazio-bom"><span class="vb-ic" aria-hidden="true">✓</span><b>Tudo em dia</b><p>Quando lembrar de alguma coisa para fazer, toque em Nova tarefa.</p></div>';
+    [1,2,3].forEach(function(k){var l=pe.filter(function(t){return t.prioridade===k});if(!l.length)return;
+      h+='<h2 class="tar-g '+PRI[k].c+'"><i aria-hidden="true"></i>'+PRI[k].n+' <span class="tar-n">'+l.length+'</span></h2><div class="card"><ul class="tar-l">'+l.map(function(t){return linhaTar(t,false,false)}).join('')+'</ul></div>'});
+    if(fe.length)h+='<details class="tar-feitas"><summary>Feitas nos últimos 30 dias ('+fe.length+')</summary><div class="card"><ul class="tar-l">'+fe.map(function(t){return linhaTar(t,true,false)}).join('')+'</ul></div></details>';
+    box.innerHTML=h}
+  // no Início: só um cartão pequeno com até 3 tarefas, e só quando existe alguma
+  function desenharTarIni(){var el=$('blocoTar'),nb=$('nTar'),d=tar.dados,pe=d&&d.pendentes||[];
+    var at=pe.filter(atencaoTar).length;if(nb){nb.textContent=at;nb.hidden=!at}
+    if(!el)return;el.hidden=!pe.length;if(!pe.length)return;
+    el.innerHTML='<div class="tar-ini-h"><b>Tarefas</b><button type="button" class="tar-ver" data-ir="tarefas">'+(pe.length>3?'Ver todas ('+pe.length+')':'Abrir')+'</button></div><ul class="tar-l">'+pe.slice(0,3).map(function(t){return linhaTar(t,false,true)}).join('')+'</ul>'}
+  function formTarefa(t){var hj=hojeSP(),am=somaDias(hj,1),mo=!t||!t.para?'':t.para===hj?'hoje':t.para===am?'amanha':'outra';
+    tarForm={t:t,pri:t?t.prioridade:2,modo:mo,data:t&&t.para||''};
+    var ch=function(v,r){return '<button class="chip" type="button" data-tar-para="'+v+'" aria-pressed="'+(mo===v)+'">'+r+'</button>'};
+    abrirEnvio('<div><span class="estado livre">Tarefa</span><div class="t" id="envT">'+(t?'Mudar tarefa':'Nova tarefa')+'</div></div>'+
+      '<label for="tarTxt">O que precisa fazer?</label><textarea id="tarTxt" maxlength="200" rows="2" placeholder="Ex.: comprar algodão e luvas">'+esc(t?t.texto:'')+'</textarea>'+
+      '<span class="label">Prioridade</span><div class="chips tar-pri" role="group" aria-label="Prioridade">'+[1,2,3].map(function(k){return '<button class="chip '+PRI[k].c+'" type="button" data-tar-pri="'+k+'" aria-pressed="'+(tarForm.pri===k)+'"><i aria-hidden="true"></i>'+PRI[k].n+'</button>'}).join('')+'</div>'+
+      '<span class="label">Para quando? <small class="opc">(se quiser)</small></span><div class="chips" role="group" aria-label="Para quando">'+ch('','Sem data')+ch('hoje','Hoje')+ch('amanha','Amanhã')+ch('outra','Outro dia')+'</div>'+
+      '<input type="date" id="tarData" aria-label="Data da tarefa" min="'+hj+'" value="'+esc(mo==='outra'?tarForm.data:'')+'"'+(mo==='outra'?'':' hidden')+'>'+
+      '<p class="erro-c" id="tarErro" role="alert" hidden></p><button class="btn main" type="button" data-acao="tar-salvar">Salvar tarefa</button>'+
+      (t?'<button class="btn bad" type="button" data-acao="tar-apagar">Apagar tarefa</button>':'')+'<button class="btn ghost" type="button" data-acao="fecharEnvio">Cancelar</button>');
+    if(!t)$('tarTxt').focus()}
+  function salvarTarefa(b){var f=tarForm;if(!f)return;var tx=$('tarTxt').value.replace(/\s+/g,' ').trim(),hj=hojeSP(),pa=f.modo==='hoje'?hj:f.modo==='amanha'?somaDias(hj,1):f.modo==='outra'?$('tarData').value:null;
+    if(!tx){erroEm('tarErro','Escreva o que precisa fazer.');return}
+    if(f.modo==='outra'&&!pa){erroEm('tarErro','Escolha o dia.');return}
+    erroEm('tarErro','');b.disabled=true;
+    api('POST','rpc/tarefa_salvar',{p_id:f.t?f.t.id:null,p_texto:tx,p_prioridade:f.pri,p_para:pa}).then(function(j){
+      if(!j||j.r!=='ok'){erroEm('tarErro',j&&j.r==='limite'?'Já tem muitas tarefas abertas. Marque algumas como feitas antes.':'Confira o texto e o dia e tente de novo.');return}
+      fecharEnvio();var novo=!f.t;
+      if(novo)toastDesf('Tarefa salva.',function(){tarApagar(j.id,true)});else toast('Tarefa salva.');carregarTarefas()},
+      function(e){if(e!=='sessao')erroEm('tarErro',falhaTxt(e,'A lista de tarefas'))}).then(function(){b.disabled=false})}
+  // apagar (ou, com "desfazendo", desfazer o que acabou de ser criado); trazer de volta: tarVolta
+  function tarApagar(id,desfazendo){return api('POST','rpc/tarefa_apagar',{p_id:id,p_volta:false}).then(function(j){
+      if(!j||j.r!=='ok'){toast('Não deu certo. Tente de novo.',true);return}
+      if(desfazendo)toast('Pronto, desfeito.');else toastDesf('Tarefa apagada.',function(){api('POST','rpc/tarefa_apagar',{p_id:id,p_volta:true}).then(function(){toast('Pronto, desfeito.');carregarTarefas()})});
+      carregarTarefas()},function(e){if(e!=='sessao')toast(falhaTxt(e,'A lista de tarefas'),true)})}
+  function marcarTarefa(b){var id=b.getAttribute('data-tar-ck'),t=tarPorId(id);if(!t)return;var feita=b.getAttribute('aria-pressed')!=='true';
+    b.setAttribute('aria-pressed',feita);var li=b.closest('li');if(li)li.classList.toggle('feita',feita);b.disabled=true;
+    api('POST','rpc/tarefa_feita',{p_id:id,p_feita:feita}).then(function(j){
+      if(!j||j.r!=='ok'){toast('Não deu certo. Tente de novo.',true);carregarTarefas();return}
+      if(feita)toastDesf('Tarefa feita ✓',function(){api('POST','rpc/tarefa_feita',{p_id:id,p_feita:false}).then(function(){toast('Pronto, desfeito.');carregarTarefas()})});else toast('A tarefa voltou para a lista.');
+      setTimeout(carregarTarefas,feita?450:0)},function(e){if(e!=='sessao'){toast(falhaTxt(e,'A lista de tarefas'),true);carregarTarefas()}})}
+  document.addEventListener('click',function(e){var b=e.target.closest('[data-tar-ck],[data-tar-ed],[data-tar-nova],[data-tar-pri],[data-tar-para],[data-acao="tar-salvar"],[data-acao="tar-apagar"]');if(!b)return;var v;
+    if(b.hasAttribute('data-tar-ck')){marcarTarefa(b);return}
+    if((v=b.getAttribute('data-tar-ed'))){var t=tarPorId(v);if(t&&!t.feita_em)formTarefa(t);else if(t){var ck=b.parentNode.querySelector('[data-tar-ck]');if(ck)marcarTarefa(ck)}return}
+    if(b.hasAttribute('data-tar-nova')){formTarefa(null);return}
+    if((v=b.getAttribute('data-tar-pri'))&&tarForm){tarForm.pri=+v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c===b)});return}
+    if((v=b.getAttribute('data-tar-para'))!==null&&tarForm){tarForm.modo=v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c===b)});var di=$('tarData');di.hidden=v!=='outra';if(v==='outra'&&!di.value)try{di.showPicker()}catch(x){di.focus()}return}
+    if(b.getAttribute('data-acao')==='tar-salvar'){salvarTarefa(b);return}
+    if(b.getAttribute('data-acao')==='tar-apagar'&&tarForm&&tarForm.t){var id=tarForm.t.id;fecharEnvio();tarApagar(id,false)}});
+
   // ---------- recarregar e cliques ----------
   function recarregarNovas(){
     if(abaAtual==='caixa'||!cx.dados&&!cx.erro)carregarCaixa();
     if(abaAtual==='estoque')carregarEstoque();
     if(abaAtual==='supervisao'||abaAtual==='estoque'||!sup.em||Date.now()-sup.em>300000)carregarSup();
     if(vids===undefined)carregarVideos();
+    carregarTarefas();
   }
   document.addEventListener('click',function(e){
-    var b=e.target.closest('[data-cx-novo],[data-cx-pend],[data-cx-item],[data-cx-mes],[data-cx-todos],[data-cx-cat],[data-cx-forma],[data-est-novo],[data-est-ent],[data-est-sai],[data-est-det],[data-es-un],[data-es-mot],[data-es-lote],[data-es-corrigir],[data-fi-faixa],[data-fi-proc],[data-fi-con],[data-vid],[data-vid-mais]');
+    var b=e.target.closest('[data-cx-novo],[data-cx-pend],[data-cx-item],[data-cx-mes],[data-cx-todos],[data-cx-cat],[data-cx-forma],[data-est-novo],[data-est-ent],[data-est-sai],[data-est-det],[data-es-un],[data-es-mot],[data-es-lote],[data-es-corrigir],[data-fi-proc],[data-fi-con],[data-vid],[data-vid-mais]');
     if(b){var v;
       if((v=b.getAttribute('data-cx-novo'))){formCaixa({tipo:v,data:hojeSP(),categoria:null});return}
       if((v=b.getAttribute('data-cx-pend'))){var p=((cx.dados&&cx.dados.pendentes)||[]).filter(function(x){return x.id===v})[0];
@@ -2265,7 +2443,6 @@
       if((v=b.getAttribute('data-es-mot'))!==null&&estForm){estForm.motivo=v;$('esMot').value=v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c.getAttribute('data-es-mot')===v)});avisoVenc();return}
       if((v=b.getAttribute('data-es-lote'))&&estForm){estForm.lote=v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c.getAttribute('data-es-lote')===v)});avisoVenc();return}
       if((v=b.getAttribute('data-es-corrigir'))&&estForm){formLote(v);return}
-      if((v=b.getAttribute('data-fi-faixa'))&&ftela){ftela.faixa=ftela.faixa===v?null:v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c.getAttribute('data-fi-faixa')===ftela.faixa)});return}
       if((v=b.getAttribute('data-fi-proc'))&&ftela){var i=ftela.procura.indexOf(v);if(i>=0)ftela.procura.splice(i,1);else if(ftela.procura.length<12)ftela.procura.push(v);b.setAttribute('aria-pressed',ftela.procura.indexOf(v)>=0);return}
       if((v=b.getAttribute('data-fi-con'))&&ftela){ftela.conheceu=ftela.conheceu===v?null:v;[].forEach.call(b.parentNode.children,function(c){c.setAttribute('aria-pressed',c.getAttribute('data-fi-con')===ftela.conheceu)});return}
       if((v=b.getAttribute('data-vid'))){vtela=(vids||[]).filter(function(x){return x.id===v})[0]||null;if(vtela)irAba('video');return}
@@ -2273,9 +2450,9 @@
       return}
     b=e.target.closest('[data-acao]');if(!b)return;var a=b.getAttribute('data-acao');
     if(a==='cx-salvar')cxSalvar(b);
-    if(a==='cx-voltar-form'&&cxForm){var o=cxForm,n=o.novo||{};formCaixa({id:o.id,tipo:o.tipo,antes:o.antes,data:n.data,descricao:n.descricao,valor:n.valor,categoria:n.categoria,forma:n.forma})}
+    if(a==='cx-voltar-form'&&cxForm){var o=cxForm,n=o.novo||{};formCaixa({id:o.id,tipo:o.tipo,antes:o.antes,data:n.data,descricao:n.descricao,valor:n.valor,categoria:n.categoria,forma:n.forma,obs:n.obs})}
     if(a==='cx-voltar-item'&&cxForm){var it=cxItem(cxForm.id||(cxForm.item&&cxForm.item.id));if(it)abrirCxItem(it.id);else fecharEnvio()}
-    if(a==='cx-editar'&&cxForm&&cxForm.item){var x=cxForm.item;formCaixa({id:x.id,tipo:x.tipo,antes:x,data:x.data,descricao:x.descricao,valor:x.valor,categoria:x.categoria,forma:x.forma})}
+    if(a==='cx-editar'&&cxForm&&cxForm.item){var x=cxForm.item;formCaixa({id:x.id,tipo:x.tipo,antes:{data:x.data,descricao:x.descricao,valor:x.valor,categoria:x.categoria,forma:x.forma,obs:x.obs||null},data:x.data,descricao:x.descricao,valor:x.valor,categoria:x.categoria,forma:x.forma,obs:x.obs})}
     if(a==='cx-perg-apagar'&&cxForm&&cxForm.item){var y=cxForm.item;
       abrirEnvio('<div><span class="estado pedido">Apagar</span><div class="t" id="envT">Apagar este lançamento?</div><div class="d">'+esc(y.descricao)+' · '+esc(rsO(y.valor))+'</div></div>'+
         '<div class="pergunta">Ele sai do saldo, mas continua guardado no histórico.</div><p class="erro-c" id="cxErro" role="alert" hidden></p>'+
@@ -2297,7 +2474,8 @@
     if(a==='fi-outro'&&ftela){var t=$('fiOutro').value.trim().replace(/\s+/g,' ');if(!t)return;t=t.charAt(0).toUpperCase()+t.slice(1);fichaGuardaTexto();
       if(ftela.procura.indexOf(t)<0&&ftela.procura.length<12)ftela.procura.push(t);desenharFicha()}
   });
-  document.addEventListener('input',function(e){if(e.target&&e.target.id==='esMot'&&estForm){var v=e.target.value.trim();estForm.motivo=v;
+  document.addEventListener('input',function(e){if(e.target&&e.target.id==='fiNasc'){mascaraData(e.target);nascInfo();return}
+    if(e.target&&e.target.id==='esMot'&&estForm){var v=e.target.value.trim();estForm.motivo=v;
     [].forEach.call(document.querySelectorAll('[data-es-mot]'),function(c){c.setAttribute('aria-pressed',c.getAttribute('data-es-mot')===v)});avisoVenc()}});
 
   desenharHoras();

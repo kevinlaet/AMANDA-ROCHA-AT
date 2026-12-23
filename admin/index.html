@@ -566,6 +566,67 @@ button.ola-chip{cursor:pointer}
 .erro-c[hidden]{display:none}
 .sheet .chips .chip{flex:0 1 auto;min-width:0;padding:8px 12px}
 .sheet .aviso-v{background:var(--warn-bg);color:var(--warn);border-radius:12px;padding:10px 12px;font-weight:700;font-size:14px}
+.sheet label small.opc{font-weight:500;color:var(--muted);font-size:13px}
+.sheet .cx-obs{background:#FFF6E8;border-radius:14px;padding:10px 14px;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.sheet .cx-obs span{display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:2px}
+.cx-tx small.cx-ob{color:#8A6A3F;font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet .pergunta.neutra{background:#fff;border:1px solid var(--line);color:var(--ink);font-weight:600}
+.sheet .mov li.desfeito>span:first-child,.sheet .mov li.desfeito>span:last-child{text-decoration:line-through;text-decoration-color:rgba(0,0,0,.35)}
+.sheet .mov li.desfeito .tag-mud{text-decoration:none}
+.sheet .mov li.desfaz{color:var(--muted)}
+/* desfazer */
+.toast .desf-r{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--cream);color:var(--teal-d);border:0;border-radius:12px;font-weight:800;padding:0 14px}
+.toast .desf-r svg{width:18px;height:18px;flex:none}
+.h-seg{margin:14px 0 6px}
+.h-seg .chip{flex:1 1 0;min-width:0;padding:8px 6px;white-space:normal;line-height:1.2}
+.h-alt-d{margin:6px 0 2px}
+.hrow.alt .ht{overflow-wrap:anywhere}
+.hrow.alt .hd{font-size:13.5px;color:var(--muted);overflow-wrap:anywhere}
+.hrow.alt.feito .ht{color:var(--muted)}
+.btn.alt-desf{display:inline-flex;width:auto;min-height:38px;padding:4px 14px;font-size:13.5px;margin-top:6px;gap:6px;border-radius:99px}
+.btn.alt-desf svg,.pil.desf svg{width:16px;height:16px;flex:none}
+.pil.desf{display:inline-flex;align-items:center;gap:5px;margin-top:8px;background:#E9F4F1;color:var(--teal)}
+.alt-por{font-size:13px;color:var(--muted);margin-top:6px;font-style:italic}
+/* tarefas */
+.tar-nova{width:100%;margin-top:14px;gap:8px}
+.tar-nova svg{width:20px;height:20px;flex:none}
+.tar-g{display:flex;align-items:center;gap:8px}
+.tar-g i,.tar-p i,.tar-pri .chip i{width:10px;height:10px;border-radius:50%;flex:none;background:#3FA39A}
+.tar-g.urg i,.tar-p.urg i,.tar-pri .chip.urg i{background:#D2453B}
+.tar-g.imp i,.tar-p.imp i,.tar-pri .chip.imp i{background:#E59A52}
+.tar-n{font-family:Montserrat,system-ui,sans-serif;font-size:13px;font-weight:800;color:var(--muted)}
+.tar-l{list-style:none;display:grid}
+.tar-l li+li{border-top:1px solid var(--line)}
+.tar{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:6px}
+.tar-ck{width:44px;height:44px;display:grid;place-items:center;background:none;border:0;padding:0}
+.tar-ck svg{width:26px;height:26px;padding:4px;border-radius:50%;border:2px solid #C9B6A4;color:transparent;transition:background .15s,border-color .15s,color .15s}
+.tar-ck[aria-pressed=true] svg{background:var(--ok);border-color:var(--ok);color:#fff}
+.tar-tx{display:grid;gap:3px;text-align:left;background:none;border:0;padding:10px 0;font:inherit;color:inherit;min-width:0}
+.tar-tx>span{font-size:15.5px;font-weight:600;overflow-wrap:anywhere;line-height:1.3}
+.tar-tx small{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;color:var(--muted);font-weight:700}
+.tar-p{display:inline-flex;align-items:center;gap:5px}
+.tar-q{white-space:nowrap}
+.tar-q.hoje{color:var(--warn)}
+.tar-q.atr{color:var(--bad)}
+.tar.feita .tar-tx>span{text-decoration:line-through;color:var(--muted);font-weight:500}
+.tar-feitas{margin-top:18px}
+.tar-feitas summary{cursor:pointer;font-weight:700;color:var(--muted);font-size:14.5px;padding:8px 0}
+.tar-ini{margin-top:18px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:8px 14px 4px}
+.tar-ini-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0 2px}
+.tar-ini-h b{font-family:Cormorant,Georgia,serif;font-size:21px;font-weight:700;color:var(--teal-d)}
+.tar-ver{background:none;border:0;color:var(--teal);font:inherit;font-weight:800;font-size:14px;min-height:40px;padding:0 4px;white-space:nowrap}
+.tar-pri .chip{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+/* aniversário */
+.cli-niver{font-size:14px;font-weight:700;color:#8A5A1F;background:var(--peach-l);border-radius:10px;padding:6px 10px}
+.sheet .fi-nasc,.fi-nasc{font-size:14px;font-weight:700;color:var(--teal);margin-top:6px}
+.fi-nasc[hidden]{display:none}
+.pf-niver{list-style:none;display:grid}
+.pf-niver li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.pf-niver li:first-child{border-top:0}
+.pf-niver .pn-d{grid-row:1/3;min-width:84px;text-align:center;font-size:13px;font-weight:800;color:var(--teal-d);background:var(--cream);border-radius:10px;padding:6px 8px;white-space:nowrap}
+.pf-niver li.hoje .pn-d{background:var(--peach-l);color:#8A5A1F}
+.pf-niver b{font-size:15px;overflow-wrap:anywhere}
+.pf-niver small{font-size:13px;color:var(--muted)}
 /* estoque */
 .est-topo{display:grid;gap:10px;margin-top:14px}
 .est-topo .btn svg{width:20px;height:20px;flex:none}
@@ -696,6 +757,8 @@ button.ola-chip{cursor:pointer}
     <div id="retornos"></div>
     </div>
 
+    <div class="tar-ini" id="blocoTar" hidden></div>
+
     <button class="ini-sup" type="button" id="iniSup" data-ir="supervisao" hidden></button>
     <div class="atalhos"><button class="btn ghost" type="button" data-ir="agenda" data-abrir-form>Abrir novos horários</button><button class="btn ghost" type="button" data-ir="enviar">Enviar horários para uma cliente</button><button class="btn ghost" type="button" data-acao="story" data-quando="hoje">Story: horários livres de hoje</button><a class="btn ghost ver-site" data-como-cliente href="../?o=painel#agendar" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Visualizar agenda como cliente</a></div>
 
@@ -775,6 +838,7 @@ button.ola-chip{cursor:pointer}
     <section class="aba" data-aba="mais" hidden>
     <div class="aba-topo"><h2 class="aba-t">Mais</h2><p>Números, caixa, estoque, clientes, preços, segurança e ajuda.</p></div>
     <div class="lista">
+        <button type="button" data-ir="tarefas"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L6.8 5M3.5 12l1.2 1.2 2.1-2.2M3.5 18l1.2 1.2 2.1-2.2"/></svg></span><span class="li-tx"><b>Tarefas <span class="badge" id="nTar" hidden></span></b><small>O que você precisa fazer, por prioridade</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="numeros"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><span class="li-tx"><b>Seus números</b><small>Atendimentos, faturamento e meta do mês</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="clientes"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c1-4 4-6 7-6s6 2 7 6"/><path d="M16 4a4 4 0 0 1 0 8M22 21c-.5-2.5-2-4.3-4-5.3"/></svg></span><span class="li-tx"><b>Clientes</b><small>Ficha de cada cliente: última vez, próximo horário e o que ela procura</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="perfil"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V10M9 21V4M15 21v-8M21 21v-5"/></svg></span><span class="li-tx"><b>Perfil das clientes</b><small>Resumo do que você anotou nas fichas</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -783,7 +847,7 @@ button.ola-chip{cursor:pointer}
         <button type="button" data-ir="supervisao" id="mSup"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span><span class="li-tx"><b>Supervisão <span class="badge" id="nSup" hidden></span></b><small id="mSupT">Confere o estoque e o caixa e avisa o que olhar</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="servicos"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4L13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span><span class="li-tx"><b>Serviços e preços</b><small>O que aparece no site para a cliente escolher</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="profissionais" id="mProf" hidden><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><circle cx="16.5" cy="9" r="3"/><path d="M1.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M14.5 14.6c3.4-.6 6.4 1.2 7.5 5.4"/></svg></span><span class="li-tx"><b>Profissionais</b><small>Quem atende no salão e o que cada uma pode ver</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" data-ir="historico"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="li-tx"><b>Histórico</b><small>Tudo o que aconteceu na agenda</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" data-ir="historico"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="li-tx"><b>Histórico</b><small>O que mudou, e desfazer se precisar</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="seguranca"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span class="li-tx"><b>Segurança</b><small>Guardião do site e aparelhos conectados</small></span><em class="st" id="mSeg" hidden></em><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="ajuda"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 4.9.8c0 1.7-2.4 2.2-2.4 3.7M12 17h.01"/></svg></span><span class="li-tx"><b>Como funciona</b><small>Respostas rápidas sobre o painel e o site</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" data-ir="conta"><span class="li-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span><span class="li-tx"><b>Minha conta</b><small>Trocar senha e sair</small></span><svg class="li-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
@@ -852,6 +916,12 @@ button.ola-chip{cursor:pointer}
     <div id="supRes"><p class="vazio">Conferindo…</p></div>
     </section>
 
+    <section class="aba" data-aba="tarefas" hidden>
+    <button class="voltar" type="button" id="tarVoltar" data-ir="mais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg><span id="tarVoltarT">Mais</span></button>
+    <div class="aba-topo"><h2 class="aba-t">Tarefas</h2><p>O que você precisa fazer, das urgentes para as que podem esperar. Só você vê.</p></div>
+    <button class="btn main tar-nova" type="button" id="tarNova" data-tar-nova hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nova tarefa</button>
+    <div id="tarRes"><p class="vazio">Carregando…</p></div>
+    </section>
     <section class="aba" data-aba="perfil" hidden>
     <button class="voltar" type="button" data-ir="mais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Mais</button>
     <div class="aba-topo"><h2 class="aba-t">Perfil das clientes</h2><p>Feito só com o que você anotou nas fichas.</p></div>
@@ -909,11 +979,19 @@ button.ola-chip{cursor:pointer}
     </section>
     <section class="aba" data-aba="historico" hidden>
     <button class="voltar" type="button" data-ir="mais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Mais</button>
-    <div class="aba-topo"><h2 class="aba-t">Histórico</h2><p>Tudo o que aconteceu na agenda, do mais recente para o mais antigo. Ninguém consegue apagar este registro.</p></div>
+    <div class="aba-topo"><h2 class="aba-t">Histórico</h2><p>Tudo o que aconteceu, do mais recente para o mais antigo. Ninguém consegue apagar este registro.</p></div>
+    <div class="chips h-seg" role="group" aria-label="O que mostrar"><button class="chip" type="button" data-hseg="agenda" aria-pressed="true">Agenda</button><button class="chip" type="button" data-hseg="alt" aria-pressed="false">Caixa, estoque e fichas</button></div>
+    <div id="hAgenda">
     <label class="label" for="hBusca">Buscar cliente</label>
     <input type="search" id="hBusca" placeholder="Digite o nome da cliente" autocomplete="off" maxlength="40">
     <div id="hLista"><p class="vazio">Carregando…</p></div>
     <button class="btn ghost" id="hMais" type="button" hidden>Ver mais antigos</button>
+    </div>
+    <div id="hAlt" hidden>
+    <p class="dica h-alt-d">Mudanças dos últimos 30 dias. Se algo saiu errado, toque em <b>Desfazer</b>: volta a ser como era, e o desfazer também fica registrado.</p>
+    <div id="hAltLista"></div>
+    <button class="btn ghost" id="hAltMais" type="button" hidden>Ver mais antigas</button>
+    </div>
     </section>
 
     <section class="aba" data-aba="seguranca" hidden>

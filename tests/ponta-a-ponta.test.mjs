@@ -1019,7 +1019,7 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   ok((await M.locator('#selo').count()) === 0 && /Tudo normal|novo/.test(await M.locator('#mSeg').textContent()), 'o topo fica limpo (sem selo); a situação do guardião fica em Mais › Segurança');
   ok(await M.locator('#bancoVelho').isHidden(), 'com o banco atualizado, não aparece aviso de atualização');
   await aba(M, 'mais');
-  ok((await M.locator('[data-aba="mais"] .lista [data-ir]:visible').count()) === 12, 'Mais tem 12 páginas: Seus números, Clientes, Perfil das clientes, Caixa, Estoque, Supervisão, Serviços, Profissionais (para sócias), Histórico, Segurança, Como funciona e Minha conta');
+  ok((await M.locator('[data-aba="mais"] .lista [data-ir]:visible').count()) === 13, 'Mais tem 13 páginas: Tarefas, Seus números, Clientes, Perfil das clientes, Caixa, Estoque, Supervisão, Serviços, Profissionais (para sócias), Histórico, Segurança, Como funciona e Minha conta');
   ok(await M.locator('#nMais').isVisible(), 'o botão Mais avisa que há alertas novos (logins de outros aparelhos nos testes)');
 
   // clientes
@@ -1594,10 +1594,15 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await N.waitForSelector('#envio:not([hidden]) #cxValor');
   ok((await N.inputValue('#cxValor')) === '75' && (await N.inputValue('#cxData')) === '2026-12-22' && /Limpeza de pele · Eva Souza/.test(await N.locator('#envio').innerText()) && !(await N.locator('#cxDesc').count()), 'caixa: o atendimento vem pronto (nome, procedimento, data e valor), sem digitar de novo');
   await N.click('[data-cx-forma="pix"]');
+  await N.fill('#cxObs', 'Pagou metade no Pix e metade em dinheiro');
   await N.click('[data-acao="cx-salvar"]');
+  await N.waitForSelector('#toast:not([hidden]) [data-desf-rapido]');
+  ok(true, 'caixa: o aviso de "Entrada salva" tem o botão Desfazer');
   await avisou(/Entrada salva/);
   const cxEva = (await nq(`select * from caixa where horario_id = $1`, [await idDe('Eva Souza')]))[0];
-  ok(cxEva && cxEva.tipo === 'entrada' && +cxEva.valor === 75 && cxEva.forma === 'pix' && cxEva.categoria === 'Atendimento', 'caixa: a entrada do atendimento fica salva (R$ 75, Pix)');
+  ok(cxEva && cxEva.tipo === 'entrada' && +cxEva.valor === 75 && cxEva.forma === 'pix' && cxEva.categoria === 'Atendimento' && cxEva.obs === 'Pagou metade no Pix e metade em dinheiro', 'caixa: a entrada do atendimento fica salva (R$ 75, Pix) com a observação');
+  await N.waitForFunction(() => /Pagou metade no Pix/.test(document.querySelector('#cxRes .cx-lista')?.innerText || ''));
+  ok(true, 'caixa: a observação aparece na lista de entradas e saídas');
   await N.waitForFunction(() => !/Eva Souza/.test(document.querySelector('#cxRes .cx-pend')?.innerText || ''));
   ok(true, 'caixa: o atendimento lançado sai da lista "para lançar"');
   await N.click('[data-cx-novo="saida"]');
@@ -1633,6 +1638,14 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await avisou(/apagado/);
   await N.waitForFunction(() => /R\$ 75/.test(document.querySelector('#cxRes .num-v')?.innerText || ''));
   ok(!!(await nq(`select apagado_em from caixa where descricao = 'Algodão e luvas'`))[0].apagado_em && (await nq(`select count(*)::int n from auditoria a join caixa c on c.id = a.registro where c.descricao = 'Algodão e luvas' and a.acao = 'apagou'`))[0].n === 1, 'caixa: o lançamento apagado sai do saldo e fica no histórico');
+  // desfazer na hora, pelo aviso
+  await N.click('[data-cx-novo="saida"]');
+  await N.fill('#cxDesc', 'Lançado por engano'); await N.fill('#cxValor', '10'); await N.click('[data-acao="cx-salvar"]');
+  await N.waitForSelector('#toast:not([hidden]) [data-desf-rapido]');
+  await N.click('#toast [data-desf-rapido]');
+  await avisou(/Pronto, desfeito/);
+  await N.waitForFunction(() => !/Lançado por engano/.test(document.querySelector('#cxRes .cx-lista')?.innerText || ''));
+  ok(!!(await nq(`select apagado_em from caixa where descricao = 'Lançado por engano'`))[0].apagado_em && /R\$ 75/.test(await N.locator('#cxRes .num-v').innerText()), 'desfazer: o "Desfazer" do aviso tira na hora o que acabou de ser lançado (o saldo volta)');
   // pela agenda: atendimento de hoje que já passou
   await aba(N, 'agenda');
   await N.click(`#agenda [data-abrir="${await idDe('Gabi Rocha')}"]`);
@@ -1713,7 +1726,14 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await N.waitForSelector('#cliLista .cli:has-text("Eva Souza")');
   await N.locator('#cliLista .cli', { hasText: 'Eva Souza' }).locator('[data-acao="cli-ficha"]').click();
   await N.waitForSelector('[data-aba="ficha"]:not([hidden])');
-  await N.click('[data-fi-faixa="25-34"]'); await N.click('[data-fi-proc="Cuidar da pele"]'); await N.click('[data-fi-proc="Cravos e espinhas"]');
+  await N.locator('#fiNasc').pressSequentially('31021990');
+  ok((await N.inputValue('#fiNasc')) === '31/02/1990', 'ficha: a data de nascimento ganha as barras sozinha enquanto ela digita');
+  await N.click('[data-acao="fi-salvar"]');
+  ok(/Essa data não existe/.test(await erroForm('fiErro')), 'ficha: data que não existe (31/02) não é salva');
+  await N.fill('#fiNasc', ''); await N.locator('#fiNasc').pressSequentially('24121992');
+  await N.waitForSelector('#fiNascInfo:not([hidden])');
+  ok(/33 anos · faz aniversário em 2 dias \(24\/12\)/.test(await N.locator('#fiNascInfo').innerText()), 'ficha: mostra na hora a idade e quando é o aniversário (' + (await N.locator('#fiNascInfo').innerText()) + ')');
+  await N.click('[data-fi-proc="Cuidar da pele"]'); await N.click('[data-fi-proc="Cravos e espinhas"]');
   await N.fill('#fiPref', 'Prefere sábado de manhã');
   await N.fill('#fiOutro', 'pele oleosa'); await N.click('[data-acao="fi-outro"]');
   ok((await N.inputValue('#fiPref')) === 'Prefere sábado de manhã' && await N.locator('[data-fi-proc="Pele oleosa"][aria-pressed="true"]').isVisible(), 'ficha: incluir outro motivo não apaga o que já foi escrito');
@@ -1722,25 +1742,122 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await avisou(/Ficha salva/);
   await N.waitForSelector('[data-aba="clientes"]:not([hidden])');
   const fc = (await nq(`select * from clientes where chave = '11977778888'`))[0];
-  ok(fc && fc.faixa_idade === '25-34' && fc.procura.sort().join() === 'Cravos e espinhas,Cuidar da pele,Pele oleosa' && fc.conheceu === 'Instagram' && fc.preferencias === 'Prefere sábado de manhã' && fc.obs === 'Pele sensível', 'ficha: faixa de idade, o que procura, como conheceu, preferências e observações ficam salvos');
-  await N.waitForFunction(() => /25 a 34 anos/.test(document.querySelector('#cliLista')?.innerText || ''));
+  ok(fc && String(fc.nascimento instanceof Date ? fc.nascimento.toISOString().slice(0, 10) : fc.nascimento) === '1992-12-24' && fc.procura.sort().join() === 'Cravos e espinhas,Cuidar da pele,Pele oleosa' && fc.conheceu === 'Instagram' && fc.preferencias === 'Prefere sábado de manhã' && fc.obs === 'Pele sensível', 'ficha: data de nascimento, o que procura, como conheceu, preferências e observações ficam salvos');
+  await N.waitForFunction(() => /33 anos/.test(document.querySelector('#cliLista')?.innerText || ''));
+  ok(/Faz aniversário em 2 dias \(24\/12\)/.test(await N.locator('#cliLista .cli', { hasText: 'Eva Souza' }).innerText()), 'ficha: o cartão da cliente avisa que o aniversário está chegando');
   ok(/Ver ficha/.test(await N.locator('#cliLista .cli', { hasText: 'Eva Souza' }).innerText()), 'ficha: o cartão da cliente mostra o resumo e o botão "Ver ficha"');
   await doMais(N, 'perfil');
   await N.waitForSelector('#pfRes .fat-bar');
   const pf = await N.locator('#pfRes').innerText();
-  ok(/Fichas preenchidas\s*1\s*de 4 clientes/.test(pf) && /25 a 34 anos\s*1 cliente\s*100%/.test(pf) && /Pele oleosa/.test(pf) && /Instagram/.test(pf), 'perfil: resume só o que está anotado nas fichas (1 de 4), sem inventar números');
+  ok(/Fichas preenchidas\s*1\s*de 4 clientes/.test(pf) && /Idade/.test(pf) && /25 a 34 anos\s*1 cliente\s*100%/.test(pf) && /Pele oleosa/.test(pf) && /Instagram/.test(pf), 'perfil: resume só o que está anotado nas fichas (1 de 4), com a idade calculada pela data de nascimento');
+  ok(/Aniversários dos próximos 30 dias/.test(pf) && /Qui, 24\/12\s*Eva Souza\s*vai fazer 34 anos/.test(pf), 'perfil: mostra os aniversários dos próximos 30 dias');
+  // mudar a ficha e desfazer pelo aviso
+  await doMais(N, 'clientes');
+  await N.locator('#cliLista .cli', { hasText: 'Eva Souza' }).locator('[data-acao="cli-ficha"]').click();
+  await N.waitForSelector('[data-aba="ficha"]:not([hidden])');
+  ok((await N.inputValue('#fiNasc')) === '24/12/1992', 'ficha: a data de nascimento volta preenchida');
+  await N.click('[data-acao="fi-salvar"]');
+  await avisou(/Nada mudou/);
+  await N.locator('[data-acao="cli-ficha"]').first().waitFor();
+  await N.locator('#cliLista .cli', { hasText: 'Eva Souza' }).locator('[data-acao="cli-ficha"]').click();
+  await N.waitForSelector('[data-aba="ficha"]:not([hidden])');
+  await N.fill('#fiPref', 'Prefere sábado à tarde'); await N.click('[data-acao="fi-salvar"]');
+  await N.waitForSelector('#toast:not([hidden]) [data-desf-rapido]');
+  await N.click('#toast [data-desf-rapido]');
+  await avisou(/Pronto, desfeito/);
+  ok((await nq(`select preferencias from clientes where chave = '11977778888'`))[0].preferencias === 'Prefere sábado de manhã', 'desfazer: a mudança na ficha volta atrás pelo aviso');
+
+  // histórico de alterações com "Desfazer"
+  await doMais(N, 'historico');
+  await N.click('[data-hseg="alt"]');
+  await N.waitForSelector('#hAltLista .hrow');
+  const hl = await N.locator('#hAltLista').innerText();
+  ok(/Preencheu a ficha de Eva Souza/.test(hl) && /Entrada de 2 frascos de Sabonete facial/.test(hl) && /Saída de 2 pacotes de Algodão/.test(hl) && /Lançou uma entrada: Limpeza de pele · Eva Souza/.test(hl) && /Apagou do caixa: Algodão e luvas/.test(hl) && /Mudou no caixa: Algodão e luvas/.test(hl), 'alterações: o caixa, o estoque e as fichas aparecem em frases simples');
+  ok(/Desfeito/.test(hl) && /mudado por fora do painel/.test(hl), 'alterações: o que já foi desfeito aparece marcado, e o que não dá para desfazer explica o porquê');
+  await N.locator('#hAltLista .hrow', { hasText: 'Entrada de 2 frascos de Sabonete' }).locator('[data-alt-desf]').click();
+  const pd = await N.locator('#envio').innerText();
+  ok(/Desfazer esta mudança\?/.test(pd) && /Sai do estoque o que entrou \(2 frascos\)/.test(pd) && +(await nq(`select quantidade from lotes where codigo = 'SF-9'`))[0].quantidade === 2, 'desfazer: pede confirmação e explica o que vai acontecer (nada muda antes)');
+  await N.click('[data-acao="alt-desf-sim"]');
+  await avisou(/Pronto, desfeito/);
+  await N.waitForFunction(() => /Desfeito/.test(document.querySelector('#hAltLista .hrow.feito')?.innerText || ''));
+  ok(+(await nq(`select quantidade from lotes where codigo = 'SF-9'`))[0].quantidade === 0 && (await nq(`select count(*)::int n from estoque_mov where motivo like 'Desfeito: %'`))[0].n === 1, 'desfazer: a entrada é desfeita com um lançamento ao contrário (nada é apagado)');
+  await N.locator('#hAltLista .hrow', { hasText: 'Apagou do caixa: Algodão e luvas' }).locator('[data-alt-desf]').click();
+  await N.click('[data-acao="alt-desf-sim"]');
+  await avisou(/Pronto, desfeito/);
+  ok(!(await nq(`select apagado_em from caixa where descricao = 'Algodão e luvas'`))[0].apagado_em, 'desfazer: um lançamento apagado volta para o caixa');
+  await N.click('[data-hseg="agenda"]');
+  await N.waitForSelector('#hLista .hrow');
+  ok(await N.locator('#hAlt').isHidden(), 'histórico: a chave volta para o histórico da agenda');
+
+  // tarefas com prioridade: tela própria e, no Início, só um cartão pequeno quando há tarefa
+  await aba(N, 'inicio');
+  ok(await N.locator('#blocoTar').isHidden(), 'tarefas: sem tarefa, o Início não mostra nada a mais');
+  await doMais(N, 'tarefas');
+  await N.waitForSelector('#tarRes .vazio-bom');
+  ok(/Tudo em dia/.test(await N.locator('#tarRes').innerText()), 'tarefas: sem tarefa, a tela mostra "Tudo em dia"');
+  const novaTar = async (txt, pri, para, data) => {
+    await N.click('#tarNova'); await N.fill('#tarTxt', txt); await N.click(`[data-tar-pri="${pri}"]`); await N.click(`[data-tar-para="${para}"]`);
+    if (data) await N.fill('#tarData', data);
+    await N.click('[data-acao="tar-salvar"]'); await avisou(/Tarefa salva/);
+  };
+  await N.click('#tarNova'); await N.click('[data-acao="tar-salvar"]');
+  ok(/Escreva o que precisa fazer/.test(await erroForm('tarErro')), 'tarefas: tarefa sem texto não é salva');
+  await N.click('[data-tar-para="outra"]'); await N.fill('#tarTxt', 'x'); await N.click('[data-acao="tar-salvar"]');
+  ok(/Escolha o dia/.test(await erroForm('tarErro')), 'tarefas: "Outro dia" pede a data');
+  await N.click('#envio [data-acao="fecharEnvio"]');
+  await novaTar('Organizar a gaveta das toalhas', 3, '');
+  await novaTar('Ligar para o fornecedor', 2, 'amanha');
+  await novaTar('Comprar algodão e luvas', 1, 'hoje');
+  await novaTar('Ver a conta de luz', 2, 'outra', '2026-12-30');
+  await N.waitForFunction(() => (document.querySelectorAll('#tarRes .tar').length === 4));
+  const tg = await N.locator('#tarRes').innerText();
+  ok(/Urgente\s*1[\s\S]*Comprar algodão e luvas\s*Hoje[\s\S]*Importante\s*2[\s\S]*Ligar para o fornecedor\s*Amanhã[\s\S]*Ver a conta de luz\s*Qua, 30\/12[\s\S]*Pode esperar\s*1[\s\S]*Organizar a gaveta/.test(tg), 'tarefas: aparecem por prioridade (Urgente, Importante, Pode esperar), com o dia');
+  await aba(N, 'mais');
+  ok((await N.locator('#nTar').innerText()) === '1', 'tarefas: o Mais mostra quantas precisam de atenção (urgentes ou para hoje)');
+  await aba(N, 'inicio');
+  await N.waitForSelector('#blocoTar:not([hidden])');
+  const ti = await N.locator('#blocoTar').innerText();
+  ok((await N.locator('#blocoTar .tar').count()) === 3 && /Ver todas \(4\)/.test(ti) && /^Tarefas[\s\S]*Comprar algodão e luvas\s*Urgente\s*Hoje/.test(ti), 'tarefas: no Início, um cartão pequeno só com as 3 mais importantes e "Ver todas (4)"');
+  await N.locator('#blocoTar [data-tar-ck]').first().click();
+  await N.waitForSelector('#toast:not([hidden]) [data-desf-rapido]');
+  ok(!!(await nq(`select feita_em from tarefas where texto = 'Comprar algodão e luvas'`))[0].feita_em, 'tarefas: um toque no círculo marca como feita, direto do Início');
+  await N.click('#toast [data-desf-rapido]');
+  await avisou(/Pronto, desfeito/);
+  ok(!(await nq(`select feita_em from tarefas where texto = 'Comprar algodão e luvas'`))[0].feita_em, 'tarefas: o "Desfazer" desmarca');
+  await N.waitForFunction(() => /Comprar algodão/.test(document.querySelector('#blocoTar')?.innerText || ''));
+  await N.locator('#blocoTar [data-tar-ck]').first().click();
+  await avisou(/Tarefa feita/);
+  await N.waitForFunction(() => !/Comprar algodão/.test(document.querySelector('#blocoTar')?.innerText || ''));
+  ok(/Abrir/.test(await N.locator('#blocoTar').innerText()), 'tarefas: a feita sai do Início');
+  await N.click('#blocoTar [data-ir="tarefas"]');
+  await N.waitForSelector('[data-aba="tarefas"]:not([hidden])');
+  ok((await N.locator('#tarVoltarT').innerText()) === 'Início' && /Feitas nos últimos 30 dias \(1\)/.test(await N.locator('#tarRes').innerText()), 'tarefas: abrindo pelo Início, o voltar leva ao Início; a feita fica em "Feitas"');
+  await N.locator('#tarRes [data-tar-ed]', { hasText: 'Organizar a gaveta' }).click();
+  await N.click('[data-tar-pri="1"]'); await N.click('[data-acao="tar-salvar"]'); await avisou(/Tarefa salva/);
+  await N.waitForFunction(() => /Urgente\s*1\s*Organizar a gaveta/.test(document.querySelector('#tarRes')?.innerText || ''));
+  ok(true, 'tarefas: mudar a prioridade leva a tarefa para o grupo certo');
+  await N.locator('#tarRes [data-tar-ed]', { hasText: 'Ver a conta de luz' }).click();
+  await N.click('[data-acao="tar-apagar"]');
+  await N.waitForSelector('#toast:not([hidden]) [data-desf-rapido]');
+  await N.waitForFunction(() => !/Ver a conta de luz/.test(document.querySelector('#tarRes')?.innerText || ''));
+  await N.click('#toast [data-desf-rapido]');
+  await avisou(/Pronto, desfeito/);
+  await N.waitForFunction(() => /Ver a conta de luz/.test(document.querySelector('#tarRes')?.innerText || ''));
+  ok(!(await nq(`select apagada_em from tarefas where texto = 'Ver a conta de luz'`))[0].apagada_em, 'tarefas: apagar mostra "Desfazer", e a tarefa volta');
 
   // tudo cabe no celular pequeno
   await N.setViewportSize({ width: 320, height: 640 });
   const largos = [];
-  for (const t of ['caixa', 'estoque', 'supervisao', 'perfil', 'clientes']) { await doMais(N, t); await N.waitForTimeout(250); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push(t); }
+  for (const t of ['caixa', 'estoque', 'supervisao', 'perfil', 'clientes', 'historico', 'tarefas']) { await doMais(N, t); await N.waitForTimeout(250); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push(t); }
+  await doMais(N, 'historico'); await N.click('[data-hseg="alt"]'); await N.waitForSelector('#hAltLista .hrow'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('alterações');
+  await N.click('[data-hseg="agenda"]');
   await aba(N, 'inicio'); await N.click('[data-vid-mais]'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('início');
   await doMais(N, 'caixa'); await N.waitForSelector('#cxRes .cx-pend');
   const lancar = await N.locator('#cxRes [data-cx-pend]').first().boundingBox();
   if (lancar.height > 50) largos.push('botão Lançar quebrou');
   await N.click('[data-cx-novo="entrada"]'); if (await N.evaluate(() => document.documentElement.scrollWidth > 320)) largos.push('lançar');
   await N.click('#envio [data-acao="fecharEnvio"]');
-  ok(!largos.length, 'caixa, estoque, supervisão, ficha, perfil e vídeos em 320px: nada passa da tela ' + largos.join());
+  ok(!largos.length, 'caixa, estoque, supervisão, ficha, perfil, histórico de alterações, tarefas e vídeos em 320px: nada passa da tela ' + largos.join());
   await c.close();
 }
 

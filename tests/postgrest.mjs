@@ -125,8 +125,8 @@ export function criarApi({ db, como, opcoes = {} }) {
         // caixa, estoque, supervisão, ficha da cliente e ideias de vídeo
         const rpcNovas = {
           caixa_resumo: ['select public.caixa_resumo($1::date, $2) j', (b) => [b.p_mes ?? null, b.p_prof ?? null]],
-          caixa_lancar: ['select public.caixa_lancar($1, $2::date, $3, $4, $5, $6, $7, $8) j', (b) => [b.p_tipo, b.p_data, b.p_descricao, b.p_valor, b.p_categoria ?? null, b.p_forma ?? null, b.p_horario ?? null, b.p_prof ?? null]],
-          caixa_editar: ['select public.caixa_editar($1, $2::date, $3, $4, $5, $6) j', (b) => [b.p_id, b.p_data, b.p_descricao, b.p_valor, b.p_categoria ?? null, b.p_forma ?? null]],
+          caixa_lancar: ['select public.caixa_lancar($1, $2::date, $3, $4, $5, $6, $7, $8, $9) j', (b) => [b.p_tipo, b.p_data, b.p_descricao, b.p_valor, b.p_categoria ?? null, b.p_forma ?? null, b.p_horario ?? null, b.p_prof ?? null, b.p_obs ?? null]],
+          caixa_editar: ['select public.caixa_editar($1, $2::date, $3, $4, $5, $6, $7) j', (b) => [b.p_id, b.p_data, b.p_descricao, b.p_valor, b.p_categoria ?? null, b.p_forma ?? null, b.p_obs ?? null]],
           caixa_apagar: ['select public.caixa_apagar($1) j', (b) => [b.p_id]],
           historico_de: ['select public.historico_de($1) j', (b) => [b.p_id]],
           produto_salvar: ['select public.produto_salvar($1, $2, $3, $4, $5) j', (b) => [b.p_id ?? null, b.p_nome, b.p_unidade, b.p_minimo, b.p_prof ?? null]],
@@ -136,8 +136,14 @@ export function criarApi({ db, como, opcoes = {} }) {
           produto_arquivar: ['select public.produto_arquivar($1) j', (b) => [b.p_id]],
           estoque_lista: ['select public.estoque_lista($1) j', (b) => [b.p_prof ?? null]],
           supervisao: ['select public.supervisao($1) j', (b) => [b.p_prof ?? null]],
-          salvar_ficha: ['select public.salvar_ficha($1, $2, $3, $4, $5, $6, $7) j', (b) => [b.p_chave, b.p_faixa ?? null, b.p_procura ?? null, b.p_conheceu ?? null, b.p_preferencias ?? null, b.p_obs ?? null, b.p_prof ?? null]],
+          salvar_ficha: ['select public.salvar_ficha($1, $2::date, $3, $4, $5, $6, $7) j', (b) => [b.p_chave, b.p_nascimento ?? null, b.p_procura ?? null, b.p_conheceu ?? null, b.p_preferencias ?? null, b.p_obs ?? null, b.p_prof ?? null]],
+          desfazer: ['select public.desfazer($1) j', (b) => [b.p_id]],
+          alteracoes: ['select public.alteracoes($1) j', (b) => [b.p_prof ?? null]],
           videos_ideias: ['select public.videos_ideias() j', () => []],
+          tarefas_lista: ['select public.tarefas_lista() j', () => []],
+          tarefa_salvar: ['select public.tarefa_salvar($1, $2, $3, $4::date) j', (b) => [b.p_id ?? null, b.p_texto, b.p_prioridade, b.p_para ?? null]],
+          tarefa_feita: ['select public.tarefa_feita($1, $2) j', (b) => [b.p_id, b.p_feita]],
+          tarefa_apagar: ['select public.tarefa_apagar($1, $2) j', (b) => [b.p_id, b.p_volta ?? false]],
         };
         const rn = caminho.startsWith('/rest/v1/rpc/') && rpcNovas[caminho.slice(13)];
         if (rn) return json(route, (await db.query(rn[0], rn[1](corpo()))).rows[0].j);
