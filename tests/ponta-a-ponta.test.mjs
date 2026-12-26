@@ -1839,8 +1839,6 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   ok(await N.locator('#hAlt').isHidden(), 'histórico: a chave volta para o histórico da agenda');
 
   // tarefas com prioridade: tela própria e, no Início, só um cartão pequeno quando há tarefa
-  await aba(N, 'inicio');
-  ok(await N.locator('#blocoTar').isHidden(), 'tarefas: sem tarefa, o Início não mostra nada a mais');
   await doMais(N, 'tarefas');
   await N.waitForSelector('#tarRes .vazio-bom');
   ok(/Tudo em dia/.test(await N.locator('#tarRes').innerText()), 'tarefas: sem tarefa, a tela mostra "Tudo em dia"');
@@ -1854,7 +1852,20 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await N.click('[data-tar-para="outra"]'); await N.fill('#tarTxt', 'x'); await N.click('[data-acao="tar-salvar"]');
   ok(/Escolha o dia/.test(await erroForm('tarErro')), 'tarefas: "Outro dia" pede a data');
   await N.click('#envio [data-acao="fecharEnvio"]');
-  await novaTar('Organizar a gaveta das toalhas', 3, '');
+  // botão "Nova tarefa" no Início: sem tarefa, é só ele (sem lista nem frase de vazio)
+  await aba(N, 'inicio');
+  await N.waitForSelector('#blocoTar:not([hidden]) [data-tar-nova]');
+  ok((await N.locator('#blocoTar .tar').count()) === 0 && (await N.locator('#blocoTar').innerText()).trim() === 'Nova tarefa', 'tarefas: sem tarefa, o Início mostra só o botão "Nova tarefa"');
+  if (CAPTURAS) { await N.locator('#blocoTar').evaluate(e => e.scrollIntoView({ block: 'center' })); await foto(N, 'tarefa-inicio-sem-tarefa', false); }
+  await N.click('#blocoTar [data-tar-nova]');
+  ok((await N.locator('#envT').innerText()) === 'Nova tarefa', 'tarefas: o botão do Início abre a tela de nova tarefa');
+  await foto(N, 'tarefa-inicio-nova', false);
+  await N.fill('#tarTxt', 'Organizar a gaveta das toalhas'); await N.click('[data-tar-pri="3"]'); await N.click('[data-tar-para=""]');
+  await N.click('[data-acao="tar-salvar"]'); await avisou(/Tarefa salva/);
+  await N.waitForFunction(() => /Organizar a gaveta/.test(document.querySelector('#blocoTar')?.innerText || ''));
+  ok((await N.locator('#blocoTar .tar').count()) === 1 && (await N.locator('#blocoTar [data-tar-nova]').count()) === 1 && (await nq(`select count(*)::int n from tarefas where texto = 'Organizar a gaveta das toalhas'`))[0].n === 1, 'tarefas: salva pelo Início, a tarefa aparece no cartão e o botão continua lá');
+  await doMais(N, 'tarefas');
+  await N.waitForSelector('#tarRes .tar');
   await novaTar('Ligar para o fornecedor', 2, 'amanha');
   await novaTar('Comprar algodão e luvas', 1, 'hoje');
   await novaTar('Ver a conta de luz', 2, 'outra', '2026-12-30');
@@ -1866,7 +1877,8 @@ ok(await P.locator('#vLogin').isVisible(), 'sair (em Mais › Minha conta) volta
   await aba(N, 'inicio');
   await N.waitForSelector('#blocoTar:not([hidden])');
   const ti = await N.locator('#blocoTar').innerText();
-  ok((await N.locator('#blocoTar .tar').count()) === 3 && /Ver todas \(4\)/.test(ti) && /^Tarefas[\s\S]*Comprar algodão e luvas\s*Urgente\s*Hoje/.test(ti), 'tarefas: no Início, um cartão pequeno só com as 3 mais importantes e "Ver todas (4)"');
+  ok((await N.locator('#blocoTar .tar').count()) === 3 && /Ver todas \(4\)/.test(ti) && /^Tarefas[\s\S]*Comprar algodão e luvas\s*Urgente\s*Hoje[\s\S]*Nova tarefa$/.test(ti.trim()), 'tarefas: no Início, um cartão pequeno só com as 3 mais importantes, "Ver todas (4)" e "Nova tarefa" no fim');
+  if (CAPTURAS) { await N.locator('#blocoTar').evaluate(e => e.scrollIntoView({ block: 'center' })); await foto(N, 'tarefa-inicio-com-tarefas', false); }
   await N.locator('#blocoTar [data-tar-ck]').first().click();
   await N.waitForSelector('#toast:not([hidden]) [data-desf-rapido]');
   ok(!!(await nq(`select feita_em from tarefas where texto = 'Comprar algodão e luvas'`))[0].feita_em, 'tarefas: um toque no círculo marca como feita, direto do Início');

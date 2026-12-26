@@ -2502,8 +2502,11 @@
   // no Início: só um cartão pequeno com até 3 tarefas, e só quando existe alguma
   function desenharTarIni(){var el=$('blocoTar'),nb=$('nTar'),d=tar.dados,pe=d&&d.pendentes||[];
     var at=pe.filter(atencaoTar).length;if(nb){nb.textContent=at;nb.hidden=!at}
-    if(!el)return;el.hidden=!pe.length;if(!pe.length)return;
-    el.innerHTML='<div class="tar-ini-h"><b>Tarefas</b><button type="button" class="tar-ver" data-ir="tarefas">'+(pe.length>3?'Ver todas ('+pe.length+')':'Abrir')+'</button></div><ul class="tar-l">'+pe.slice(0,3).map(function(t){return linhaTar(t,false,true)}).join('')+'</ul>'}
+    // o botão "Nova tarefa" fica sempre no Início (sem tarefa, é só ele); some só se a lista não abrir
+    if(!el)return;el.hidden=!d;if(!d)return;el.classList.toggle('vazia',!pe.length);
+    var nova='<button type="button" class="tar-ini-nova" data-tar-nova><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></span>Nova tarefa</button>';
+    if(!pe.length){el.innerHTML=nova;return}
+    el.innerHTML='<div class="tar-ini-h"><b>Tarefas</b><button type="button" class="tar-ver" data-ir="tarefas">'+(pe.length>3?'Ver todas ('+pe.length+')':'Abrir')+'</button></div><ul class="tar-l">'+pe.slice(0,3).map(function(t){return linhaTar(t,false,true)}).join('')+'</ul>'+nova}
   function formTarefa(t){var hj=hojeSP(),am=somaDias(hj,1),mo=!t||!t.para?'':t.para===hj?'hoje':t.para===am?'amanha':'outra';
     var temAv=!!(tar.dados&&'celular' in tar.dados),av=t&&t.aviso&&!t.avisado?t.aviso:'';
     tarForm={t:t,pri:t?t.prioridade:2,modo:mo,data:t&&t.para||'',avisar:!!av,temAv:temAv};
